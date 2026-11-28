@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pose-Editor – 3D Scene Animation Tool</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <h1>3D Scene Animation Tool</h1>
+  <nav><a href="editor.html" class="on">Pose-Editor</a><a href="draw.html">Zeichnen</a><a href="storyboard.html">Storyboard</a></nav>
+  <span class="spacer"></span>
+  <button id="btnUndo" title="Rückgängig (Strg+Z)">↶</button>
+  <button id="btnRedo" title="Wiederholen (Strg+Y)">↷</button>
+</header>
+
+<div class="editor">
+  <div id="viewport">
+    <div class="selname" id="selName">Klicke auf ein Körperteil</div>
+    <div class="modebar">
+      <button id="modeRotate" class="active" title="Drehen (E)">Drehen</button>
+      <button id="modeMove" title="Hüfte verschieben (W)">Bewegen</button>
+      <button id="btnSpace" title="Lokale / globale Achsen (Q)">Achsen: lokal</button>
+    </div>
+    <div class="hint">Linke Maus: Körperteil wählen · Ziehen: Kamera drehen · Rechte Maus: verschieben · Rad: Zoom · E/W/Q · Esc</div>
+  </div>
+
+  <aside class="side">
+    <section>
+      <h3>4 Ansichten (so wird das Paket gespeichert)</h3>
+      <div id="orthoWrap">
+        <canvas id="orthoCanvas"></canvas>
+        <span class="lbl" style="left:4px;top:4px">Vorne</span>
+        <span class="lbl" style="left:calc(50% + 4px);top:4px">Hinten</span>
+        <span class="lbl" style="left:4px;top:calc(50% + 4px)">Links</span>
+        <span class="lbl" style="left:calc(50% + 4px);top:calc(50% + 4px)">Rechts</span>
+      </div>
+    </section>
+
+    <section id="jointPanel">
+      <h3>Gelenk: <span id="jointName">–</span></h3>
+      <div id="sliders"></div>
+      <div class="row" style="margin-top:6px">
+        <button id="btnResetBone" disabled>Gelenk zurücksetzen</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>Pose</h3>
+      <div class="row">
+        <button id="btnAPose">A-Pose</button>
+        <button id="btnTPose">T-Pose</button>
+        <button id="btnMirror" title="Ganze Pose seitenverkehrt">Spiegeln</button>
+        <button id="btnLtoR" title="Linke Seite gespiegelt auf rechte kopieren">L → R</button>
+        <button id="btnRtoL" title="Rechte Seite gespiegelt auf linke kopieren">R → L</button>
+      </div>
+    </section>
+
+    <section id="pkgPanel">
+      <h3>Paket <span id="pkgTitle" class="muted">– keins gewählt –</span></h3>
+      <div class="row" style="margin-bottom:6px">
+        <input id="pkgName" placeholder="Name" style="flex:1" disabled>
+        <label>Frames <input id="pkgFrames" type="number" min="1" value="12" disabled></label>
+      </div>
+      <textarea id="pkgNote" placeholder="Was passiert in diesem Paket?" disabled></textarea>
+      <div class="row" style="margin-top:6px">
+        <button id="btnUpdatePkg" disabled title="Aktuelle Pose in dieses Paket speichern">Pose übernehmen</button>
+        <button id="btnDupPkg" disabled>Duplizieren</button>
+        <button id="btnDelPkg" class="danger" disabled>Löschen</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">„Frames“ = Dauer bis zum nächsten Paket (für Vorschau &amp; GLB).</p>
+    </section>
+
+    <section>
+      <h3>Export</h3>
+      <div class="row" style="margin-bottom:6px">
+        <label>FPS <input id="fps" type="number" min="1" max="120" value="24"></label>
+      </div>
+      <div class="row">
+        <button id="btnGLB" title="Animation mit Skelett für Blender / Unreal">GLB exportieren</button>
+        <a href="/api/export.zip"><button>Bilder als ZIP</button></a>
+        <a href="storyboard.html"><button>Storyboard / PDF</button></a>
+      </div>
+    </section>
+  </aside>
+
+  <div class="timeline">
+    <div class="bar">
+      <button id="btnNewPkg" class="primary" title="Aktuelle Pose als neues Paket speichern (N)">+ Pose als neues Paket</button>
+      <button id="btnLeft" disabled title="Paket nach links">◀</button>
+      <button id="btnRight" disabled title="Paket nach rechts">▶</button>
+      <span class="spacer"></span>
+      <button id="btnPlay">▶ Vorschau abspielen</button>
+      <span class="muted" id="pkgCount"></span>
+    </div>
+    <div id="strip"></div>
+  </div>
+</div>
+
+<script type="module" src="js/editor.js"></script>
+</body>
+</html>
