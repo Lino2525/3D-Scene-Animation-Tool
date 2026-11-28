@@ -1,98 +1,76 @@
 # 3D-Scene-Animation-Tool
 
-Animation planen ohne Screenshot-Chaos:
+Animation planen ohne Screenshot-Chaos, direkt im Browser, am PC und auf dem iPad:
 
-1. **Am PC posen**: Eine neutrale Gliederpuppe mit der Maus posen.
-2. **Als Paket speichern**: Jede Pose wird automatisch aus 4 Ansichten gerendert (Vorne, Hinten, Links, Rechts).
-3. **Am iPad zeichnen**: Mit dem Apple Pencil direkt über die Ansichten zeichnen (Bewegungsbögen, Pfeile, Notizen).
-4. **Exportieren**:
-   - **Storyboard / PDF**: alle Pakete in Reihenfolge, über den Browser drucken oder als PDF speichern.
-   - **Bilder als ZIP**: pro Paket die sauberen Renders, die Zeichnungen (transparent) und die Kombination.
-   - **GLB-Animation**: echtes Skelett + Animation (jedes Paket = ein Keyframe) für **Blender** und **Unreal Engine**.
+1. **Szene anlegen**: z. B. „Kampfszene“. Szenen bleiben dauerhaft gespeichert, du kannst jederzeit weiterarbeiten.
+2. **Posen**: Gliederpuppe mit der Maus posen, inklusive **einzelner Finger** und Hand-Vorlagen (Faust, Zeigen, Greifen …).
+3. **Als Paket speichern**: Jede Pose wird automatisch aus 4 Ansichten gezeigt (Vorne, Hinten, Links, Rechts).
+4. **Zeichnen**: am iPad mit dem Apple Pencil direkt über die Ansichten zeichnen.
+5. **Exportieren**: Storyboard als PDF, alles als ZIP (Bilder + Zeichnungen + Backup) und **GLB-Animation** für Blender und Unreal.
 
-Alles läuft lokal auf deinem PC. Das iPad greift im selben WLAN darauf zu. Es gibt keine Cloud und kein Konto.
+## Online nutzen (GitHub Pages)
 
-## Starten
+Das Tool ist eine reine Website. Es braucht keinen eigenen Server, der PC muss also nicht laufen.
 
-Voraussetzung: **Python 3.8 oder neuer** (unter Windows bei der Installation „Add Python to PATH“ anhaken). Weitere Pakete braucht es nicht.
+**Einmalig einrichten:**
 
-- **Windows:** Doppelklick auf `start.bat`
-- **Mac/Linux:** `./start.sh` (oder `python3 server.py`)
+1. Dieses Repo auf **öffentlich** stellen: *Settings → General → Danger Zone → Change visibility → Public*. Öffentlich ist dann nur der Programmcode, deine Daten liegen woanders (siehe Schritt 3).
+2. *Settings → Pages → Build and deployment → Source: „Deploy from a branch“ → Branch `main` / `(root)` → Save*.
+   Nach ca. 1 Minute läuft das Tool unter **https://lino2525.github.io/3D-Scene-Animation-Tool/**
+3. Ein **privates Daten-Repo** anlegen, z. B. `3D-Scene-Animation-Data`, und dabei **„Add a README file“** anhaken.
+4. Einen **Fine-grained Token** erstellen: *Profilbild → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*
+   - Repository access: **Only select repositories** → nur das Daten-Repo
+   - Permissions → Repository permissions → **Contents: Read and write**
+5. Tool öffnen → **Einrichtung** → Nutzername, Daten-Repo und Token eintragen. Auf dem iPad genauso.
 
-Im Fenster erscheinen zwei Adressen:
+Danach sehen PC und iPad dieselben Szenen. Jede Änderung ist ein Commit im Daten-Repo, dadurch ist alles versioniert und gesichert.
+Arbeiten beide Geräte gleichzeitig an einer Szene, werden die Änderungen automatisch zusammengeführt.
 
-```
-Am PC:      http://localhost:8000
-Am iPad:    http://192.168.x.x:8000
-```
+> Tipp fürs iPad: Seite in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Dann startet das Tool wie eine App.
 
-Die zweite Adresse öffnest du auf dem iPad in Safari. Tipp: Teilen → „Zum Home-Bildschirm“, dann startet das Tool wie eine App.
+**Ohne GitHub ausprobieren:** In der Einrichtung „Nur auf diesem Gerät“ wählen. Dann wird im Browser gespeichert. Sichern geht über „Alles als ZIP“, und die ZIP lässt sich wieder importieren.
 
-> Fragt Windows beim ersten Start nach der Firewall, erlaube den Zugriff für **private Netzwerke**. Sonst erreicht das iPad den PC nicht.
-
-## Pose-Editor (PC)
+## Pose-Editor
 
 | Aktion | Bedienung |
 |---|---|
-| Körperteil wählen | Linksklick auf die Figur |
-| Gelenk drehen | Ringe des Gizmos ziehen oder X/Y/Z-Regler rechts |
-| Ganze Figur verschieben | „Bewegen“ (W). Wählt automatisch die Hüfte. |
-| Drehen-Modus | E |
+| Körperteil / Fingerglied wählen | Linksklick |
+| Auf ein Teil heranzoomen (gut für Finger) | Doppelklick |
+| Gelenk drehen | Ringe des Gizmos oder X/Y/Z-Regler |
+| Ganze Figur verschieben | „Bewegen“ (W), wählt automatisch die Hüfte |
+| Hände | Vorlage wählen oder Regler „Hand schließen“ |
 | Lokale/globale Achsen | Q |
-| Kamera | Ziehen = drehen, Rechtsklick = verschieben, Mausrad = Zoom |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
-| Pose als neues Paket | N oder „+ Pose als neues Paket“ |
+| Pose als neues Paket | N |
 | Vorschau abspielen | Leertaste |
 
-- **Pakete** liegen unten in der Leiste. Ein Klick lädt die Pose. „Pose übernehmen“ überschreibt das Paket mit der aktuellen Pose.
-- **Frames** ist die Dauer bis zum nächsten Paket. Daraus entstehen das Timing der Vorschau und der GLB-Animation.
-- **Spiegeln / L → R / R → L** spart viel Zeit bei symmetrischen Posen.
+- Auf den Szenennamen oben klicken, um die Szene umzubenennen.
+- **Frames** = Dauer bis zum nächsten Paket (Timing für Vorschau und GLB).
+- **Spiegeln / L → R / R → L** gelten auch für die Finger.
 
 ## Zeichnen (iPad)
 
-- Oben Paket und Ansicht wählen. „Alle 4“ zeigt die Übersicht.
-- Werkzeuge: Stift (druckempfindlich), Linie, Pfeil, Radierer, 6 Farben, Größe.
+- Paket und Ansicht wählen. „Alle 4“ zeigt die Übersicht.
+- Stift (druckempfindlich), Linie, Pfeil, Radierer, 6 Farben.
 - **Nur Pencil**: Sobald der Pencil benutzt wurde, zeichnen Finger und Handballen nicht mehr.
-- **Zwiebelhaut**: Das vorherige Paket scheint leicht durch, gut für Bewegungsabläufe.
-- Gespeichert wird automatisch kurz nach jedem Strich. Neue Pakete vom PC erscheinen nach ein paar Sekunden von selbst.
+- **Zwiebelhaut**: Das vorherige Paket scheint durch.
+- Gespeichert wird automatisch ein paar Sekunden nach dem letzten Strich und beim Wechseln der Ansicht.
 
-## In Blender importieren
+## Blender / Unreal
 
-1. `Datei → Importieren → glTF 2.0 (.glb/.gltf)` und `animation.glb` wählen.
-2. Du bekommst ein Armature mit Mixamo-Knochennamen (`Hips`, `Spine`, `LeftArm` …) und eine Action „Animation“. Jedes Paket ist ein Keyframe.
-3. Die Szenen-FPS in Blender sollten zu den FPS im Tool passen (Standard 24).
-4. Die Zeichnungen aus dem ZIP kannst du als Referenzbilder in die passende Ansicht laden (Numpad 1/3 bzw. Strg+1/3).
+- **Blender:** `Datei → Importieren → glTF 2.0` → GLB wählen. Du bekommst ein Armature (Mixamo-Namen inkl. Finger) und eine Action. Jedes Paket ist ein Keyframe. Die Szenen-FPS sollten zum Tool passen.
+- **Unreal Engine 5:** GLB in den Content Browser ziehen → Skeletal Mesh + Animation Sequence. Mit dem **IK Retargeter** überträgst du die Animation auf deinen Charakter.
+- Die Zeichnungen aus der ZIP kannst du in Blender als Referenzbilder in die passende Ansicht legen.
 
-## In Unreal Engine 5 importieren
+## Alte Daten übernehmen
 
-1. `animation.glb` in den Content Browser ziehen (glTF-Import über Interchange).
-2. Es entstehen ein Skeletal Mesh, ein Skeleton und eine Animation Sequence.
-3. Zum Übertragen auf deinen eigenen Charakter (z. B. UE5-Mannequin) nutzt du den **IK Retargeter**. Durch die Mixamo-Namen klappt die Zuordnung fast automatisch.
-
-## Daten & Backup
-
-Alles liegt im Ordner `data/` (wird nicht ins Git-Repo übernommen):
-
-```
-data/project.json                     Reihenfolge, Namen, Notizen, Posen (Quaternionen)
-data/packages/<id>/render_front.png   saubere Ansicht
-data/packages/<id>/drawing_front.png  Zeichnung (transparent)
-data/packages/<id>/composite_front.png  Render + Zeichnung
-```
-
-Für ein Backup kopierst du einfach den Ordner `data/`.
+Die ZIP aus der ersten Version (mit lokalem Python-Server) lässt sich auf der Startseite über **„ZIP importieren“** als Szene übernehmen, inklusive Posen und Zeichnungen.
 
 ## Technik
 
-- Reines HTML/JavaScript mit [three.js](https://threejs.org) r170 (liegt unter `app/vendor/`, also auch ohne Internet nutzbar)
-- `server.py`: kleiner Python-Server (nur Standardbibliothek) für Dateien und Speicherung
-- Figur: ein `SkinnedMesh` mit 22 Knochen (Mixamo-Benennung), starr gewichtet
-
-## Ideen für später
-
-- IK: Hand oder Fuß ziehen, und Arm bzw. Bein folgen automatisch
-- Posen-Bibliothek (Laufen, Sitzen, Springen …) als Startpunkte
-- Mehrere Projekte / Szenen
-- Zoom und Verschieben beim Zeichnen am iPad (zwei Finger)
-- Blender-Add-on, das die Zeichnungen automatisch als Referenzbilder an die Keyframes hängt
-- Eigene Figuren (GLB) laden
+- Reines HTML/JavaScript, [three.js](https://threejs.org) r170 liegt unter `app/vendor/`
+- Speicher: GitHub Git-Data-API (atomare Commits, automatische Zusammenführung) oder IndexedDB
+- Ablage im Daten-Repo: `scenes/<id>/scene.json` (Posen als Quaternionen) und `scenes/<id>/drawings/<paket>_<ansicht>.png`
+- Die Ansichten werden aus der Pose gerendert und nicht gespeichert, deshalb bleiben die Daten klein.
+- Figur: ein `SkinnedMesh` mit 52 Knochen (Mixamo-Benennung, 15 Fingerknochen pro Hand)
+- Lokal testen: `python -m http.server` im Repo-Ordner, dann http://localhost:8000/app/

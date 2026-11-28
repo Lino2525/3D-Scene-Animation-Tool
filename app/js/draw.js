@@ -1,23 +1,33 @@
-import { api, VIEWS, imgUrl, viewUrl, toast, esc, loadImage } from './api.js';
+import { VIEWS, $, toast, esc, param, bindStatus, loadImage } from './common.js';
+import { requireStore, SceneSync } from './store.js';
+import { renderURL } from './views.js';
 
-const $ = (id) => document.getElementById(id);
 const SIZE = 1024;
 const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#222222'];
 const UNDO_LIMIT = 15;
 
-let project = { packages: [] };
+const sceneId = param('scene');
+if (!sceneId) location.href = 'index.html';
+const store = requireStore();
+const sync = new SceneSync(store, sceneId);
+document.querySelectorAll('[data-nav]').forEach((a) => { a.href = `${a.dataset.nav}?scene=${sceneId}`; });
+bindStatus(sync, $('saveState'));
+// GitHub: seltener speichern (jede Speicherung = ein Commit)
+const SAVE_DELAY = store.backend.kind === 'github' ? 4000 : 1200;
+
 let pkgIdx = 0;
-let view = new URLSearchParams(location.search).get('view') || 'all';
+let view = param('view') || 'all';
 let tool = 'pen';
 let color = COLORS[0];
 let onion = false;
 let penOnly = localStorage.getItem('penOnly') !== '0';
 let penSeen = false;
 
-const layers = new Map(); // `${id}:${view}` → Layer
-let layer = null;          // aktive Ebene
+const layers = new Map(); // `${pkgId}:${view}` → Layer
+let layer = null;
 
-const pkg = () => project.packages[pkgIdx] || null;
+const pkgs = () => sync.scene?.packages || [];
+const pkg = () => pkgs()[pkgIdx] || null;
 
 // ------------------------------------------------------------------ Ebenen
 function getLayer(p, v) {
@@ -27,78 +37,62 @@ function getLayer(p, v) {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
     L = { key, pkgId: p.id, view: v, canvas, ctx: canvas.getContext('2d'), undo: [], redo: [],
-          dirty: false, empty: true, loadedRev: null, saving: null, timer: null };
+          dirty: false, empty: true, loadedFrom: undefined, timer: null };
     attachPointer(L);
     layers.set(key, L);
   }
   return L;
 }
 
-async function ensureLoaded(L, p) {
-  const rev = p.drawRev || 0;
-  if (L.loadedRev === rev || L.dirty) return;
+/** Lädt die gespeicherte Zeichnung, falls sich der Stand geändert hat und lokal nichts offen ist */
+async function ensureLoaded(L) {
+  if (L.dirty || sync.local.has(`${L.pkgId}_${L.view}`)) return;
+  const src = sync.drawings[`${L.pkgId}_${L.view}`] || null;
+  if (L.loadedFrom === src) return;
+  const url = await sync.drawingURL(L.pkgId, L.view);
   L.ctx.clearRect(0, 0, SIZE, SIZE);
   L.empty = true;
-  if (p.drawings?.[L.view]) {
+  if (url) {
     try {
-      const img = await loadImage(imgUrl(p, 'drawing', L.view));
-      L.ctx.clearRect(0, 0, SIZE, SIZE);
-      L.ctx.drawImage(img, 0, 0, SIZE, SIZE);
+      L.ctx.drawImage(await loadImage(url), 0, 0, SIZE, SIZE);
       L.empty = false;
-    } catch { /* keine Zeichnung */ }
+    } catch { /* ignorieren */ }
   }
-  L.loadedRev = rev;
+  L.loadedFrom = src;
 }
 
 // ------------------------------------------------------------------ Speichern
 function scheduleSave(L) {
   L.dirty = true;
-  setState('Ungespeichert …');
+  $('saveState').textContent = 'Ungespeichert …';
   clearTimeout(L.timer);
-  L.timer = setTimeout(() => saveLayer(L), 1200);
+  L.timer = setTimeout(() => commitLayer(L), SAVE_DELAY);
 }
 
-async function saveLayer(L) {
+async function commitLayer(L) {
   clearTimeout(L.timer);
   if (!L.dirty) return;
-  if (L.saving) { await L.saving; if (!L.dirty) return; }
-  const p = project.packages.find((x) => x.id === L.pkgId);
-  if (!p) return;
   L.dirty = false;
-  setState('Speichert …');
-  L.saving = (async () => {
-    try {
-      let body = { view: L.view, drawing: null };
-      if (!L.empty) {
-        const comp = document.createElement('canvas');
-        comp.width = comp.height = SIZE;
-        const c = comp.getContext('2d');
-        c.fillStyle = '#fff';
-        c.fillRect(0, 0, SIZE, SIZE);
-        try { c.drawImage(await loadImage(imgUrl(p, 'render', L.view)), 0, 0, SIZE, SIZE); } catch { /* ohne Render */ }
-        c.drawImage(L.canvas, 0, 0);
-        body = { view: L.view, drawing: L.canvas.toDataURL('image/png'), composite: comp.toDataURL('image/png') };
-      }
-      const updated = await api.drawing(p.id, body);
-      Object.assign(p, updated);
-      L.loadedRev = updated.drawRev;
-      setState(L.dirty ? 'Ungespeichert …' : 'Gespeichert ✓');
-    } catch (e) {
-      L.dirty = true;
-      setState('Fehler beim Speichern');
-      toast('Speichern fehlgeschlagen: ' + e.message, 4000);
-    } finally {
-      L.saving = null;
-    }
-  })();
-  return L.saving;
+  const blob = L.empty ? null : await new Promise((r) => L.canvas.toBlob(r, 'image/png'));
+  sync.change(null, {
+    files: [{ pkgId: L.pkgId, view: L.view, blob }],
+    message: `Zeichnung ${L.view}`,
+  });
 }
 
 async function flushAll() {
-  await Promise.all([...layers.values()].filter((L) => L.dirty || L.saving).map(saveLayer));
+  await Promise.all([...layers.values()].filter((L) => L.dirty).map(commitLayer));
 }
 
-function setState(t) { $('saveState').textContent = t; }
+// Nach dem Speichern merken, von welchem Stand die Ebene stammt (kein Neuladen der eigenen Zeichnung)
+sync.addEventListener('change', (e) => {
+  if (e.detail.saved) {
+    for (const L of layers.values()) {
+      if (!L.dirty && !sync.local.has(`${L.pkgId}_${L.view}`)) L.loadedFrom = sync.drawings[`${L.pkgId}_${L.view}`] || null;
+    }
+  }
+  if (e.detail.remote) show();
+});
 
 // ------------------------------------------------------------------ Zeichnen
 function snapshot(L) {
@@ -175,11 +169,12 @@ function attachPointer(L) {
     e.preventDefault();
     cv.setPointerCapture(e.pointerId);
     snapshot(L);
+    clearTimeout(L.timer);
+    L.dirty = true;
     const pt = pos(e);
     active = { id: e.pointerId, start: pt, last: pt, lastMid: pt,
                base: tool === 'line' || tool === 'arrow' ? L.ctx.getImageData(0, 0, SIZE, SIZE) : null };
     if (tool === 'pen' || tool === 'eraser') {
-      // Punkt für einfachen Tipp
       style(L.ctx);
       L.ctx.beginPath();
       L.ctx.arc(pt.x, pt.y, width(pt) / 2, 0, Math.PI * 2);
@@ -190,12 +185,12 @@ function attachPointer(L) {
   cv.addEventListener('pointermove', (e) => {
     if (!active || e.pointerId !== active.id) return;
     e.preventDefault();
-    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     if (tool === 'line' || tool === 'arrow') {
       L.ctx.putImageData(active.base, 0, 0);
       drawShape(active.start, pos(e), size() * 1.2);
       return;
     }
+    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     const ctx = L.ctx;
     style(ctx);
     for (const ev of (events.length ? events : [e])) {
@@ -242,14 +237,19 @@ function renderTabs() {
 }
 
 function renderPkgSelect() {
-  $('pkgSelect').innerHTML = project.packages.map((p, i) => `<option value="${i}">${i + 1} · ${esc(p.name)}</option>`).join('');
+  $('pkgSelect').innerHTML = pkgs().map((p, i) => `<option value="${i}">${i + 1} · ${esc(p.name)}</option>`).join('');
   $('pkgSelect').value = String(pkgIdx);
   $('prevPkg').disabled = pkgIdx <= 0;
-  $('nextPkg').disabled = pkgIdx >= project.packages.length - 1;
+  $('nextPkg').disabled = pkgIdx >= pkgs().length - 1;
 }
 
+let showSeq = 0;
 async function show() {
+  const seq = ++showSeq;
+  if (pkgIdx >= pkgs().length) pkgIdx = Math.max(0, pkgs().length - 1);
   const p = pkg();
+  $('sceneName').textContent = sync.scene?.name || '';
+  document.title = `${sync.scene?.name || ''} – Zeichnen`;
   renderTabs();
   renderPkgSelect();
   const none = !p;
@@ -263,21 +263,30 @@ async function show() {
   if (view === 'all') {
     layer = null;
     $('overview').innerHTML = VIEWS.map((v) =>
-      `<figure data-view="${v.key}"><img src="${viewUrl(p, v.key)}" alt=""><figcaption>${v.label}${p.drawings?.[v.key] ? ' ✎' : ''}</figcaption></figure>`).join('');
+      `<figure data-view="${v.key}"><img data-r="${v.key}" alt=""><img data-d="${v.key}" class="ov-draw" alt="" hidden><figcaption>${v.label}${sync.hasDrawing(p.id, v.key) ? ' ✎' : ''}</figcaption></figure>`).join('');
     $('overview').querySelectorAll('figure').forEach((f) => f.addEventListener('click', () => setView(f.dataset.view)));
     fitStage();
+    for (const v of VIEWS) {
+      renderURL(p.pose, v.key).then((u) => { if (seq === showSeq) $('overview').querySelector(`[data-r="${v.key}"]`).src = u; });
+      sync.drawingURL(p.id, v.key).then((u) => {
+        const im = $('overview').querySelector(`[data-d="${v.key}"]`);
+        if (seq === showSeq && u && im) { im.src = u; im.hidden = false; }
+      }).catch(() => {});
+    }
     return;
   }
 
   const L = getLayer(p, view);
-  await ensureLoaded(L, p);
-  if (pkg() !== p || view !== L.view) return; // inzwischen weitergeschaltet
+  $('stageLoading').hidden = false;
+  const [renderSrc] = await Promise.all([renderURL(p.pose, view), ensureLoaded(L).catch(() => {})]);
+  if (seq !== showSeq) return; // inzwischen weitergeschaltet
+  $('stageLoading').hidden = true;
   if (layer && layer !== L) { layer.undo.length = 0; layer.redo.length = 0; }
   layer = L;
-  $('renderImg').src = imgUrl(p, 'render', view);
-  const prev = project.packages[pkgIdx - 1];
+  $('renderImg').src = renderSrc;
+  const prev = pkgs()[pkgIdx - 1];
   $('onionImg').hidden = !(onion && prev);
-  if (onion && prev) $('onionImg').src = imgUrl(prev, 'render', view);
+  if (onion && prev) $('onionImg').src = await renderURL(prev.pose, view);
   const stage = $('stage');
   stage.querySelectorAll('canvas').forEach((c) => c !== L.canvas && c.remove());
   if (!L.canvas.parentNode) stage.appendChild(L.canvas);
@@ -288,27 +297,15 @@ async function show() {
 async function setView(v) {
   await flushAll();
   view = v;
-  history.replaceState(null, '', `?pkg=${pkg()?.id || ''}&view=${v}`);
+  history.replaceState(null, '', `?scene=${sceneId}&pkg=${pkg()?.id || ''}&view=${v}`);
   show();
 }
 
 async function setPkg(i) {
-  if (i < 0 || i >= project.packages.length) return;
+  if (i < 0 || i >= pkgs().length) return;
   await flushAll();
   pkgIdx = i;
-  history.replaceState(null, '', `?pkg=${pkg().id}&view=${view}`);
-  show();
-}
-
-async function refresh(initial = false) {
-  const keepId = pkg()?.id || new URLSearchParams(location.search).get('pkg');
-  const fresh = await api.project();
-  // lokal gespeicherte Revisionen nicht zurückdrehen
-  project = fresh;
-  const i = project.packages.findIndex((p) => p.id === keepId);
-  pkgIdx = i >= 0 ? i : Math.min(pkgIdx, Math.max(0, project.packages.length - 1));
-  if (initial) return show();
-  // nur neu zeichnen, wenn sich für die aktuelle Ansicht etwas geändert hat
+  history.replaceState(null, '', `?scene=${sceneId}&pkg=${pkg().id}&view=${view}`);
   show();
 }
 
@@ -343,11 +340,11 @@ $('penOnly').onclick = () => {
 $('prevPkg').onclick = () => setPkg(pkgIdx - 1);
 $('nextPkg').onclick = () => setPkg(pkgIdx + 1);
 $('pkgSelect').onchange = (e) => setPkg(+e.target.value);
-$('note').addEventListener('change', async (e) => {
+$('note').addEventListener('change', (e) => {
   const p = pkg();
   if (!p) return;
-  Object.assign(p, await api.update(p.id, { note: e.target.value }));
-  setState('Notiz gespeichert ✓');
+  const note = e.target.value;
+  sync.change((s) => { const x = s.packages.find((q) => q.id === p.id); if (x) x.note = note; return s; }, { message: 'Notiz' });
 });
 
 window.addEventListener('keydown', (e) => {
@@ -360,24 +357,18 @@ window.addEventListener('keydown', (e) => {
 });
 
 // Beim Verlassen/Wechseln der App sofort speichern
-document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); else refresh().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushAll(); });
 window.addEventListener('pagehide', () => { flushAll(); });
+window.addEventListener('beforeunload', (e) => {
+  if (sync.queue.length || [...layers.values()].some((L) => L.dirty)) { flushAll(); e.preventDefault(); e.returnValue = ''; }
+});
 
-// Neue Pakete vom PC regelmäßig übernehmen (ohne laufende Arbeit zu stören)
-let lastSig = '';
-setInterval(async () => {
-  if (document.hidden) return;
-  try {
-    const fresh = await api.project();
-    const sig = JSON.stringify(fresh.packages.map((p) => [p.id, p.name, p.rev, p.drawRev]));
-    if (sig === lastSig) return;
-    const first = lastSig === '';
-    lastSig = sig;
-    if (first) return;
-    const busy = [...layers.values()].some((L) => L.dirty || L.saving);
-    if (!busy) refresh();
-  } catch { /* Server kurz weg */ }
-}, 5000);
+sync.load().then(() => {
+  const want = param('pkg');
+  const i = pkgs().findIndex((p) => p.id === want);
+  pkgIdx = i >= 0 ? i : 0;
+  show();
+  sync.startPolling();
+}).catch((e) => toast('Szene konnte nicht geladen werden: ' + e.message, 6000));
 
-refresh(true).catch((e) => toast('Server nicht erreichbar: ' + e.message, 5000));
-window.__draw = { layers, flushAll, project: () => project };
+window.__draw = { layers, flushAll, sync };

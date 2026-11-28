@@ -1,28 +1,29 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { createMannequin, BONE_LABELS } from './mannequin.js';
-import { api, VIEWS, viewUrl, toast, esc } from './api.js';
+import { createMannequin, BONE_LABELS, HAND_PRESETS, isHandBone } from './mannequin.js';
+import { VIEWS, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
+import { requireStore, SceneSync } from './store.js';
+import { makeOrthoCams, lightFor, addStudio, renderURL } from './views.js';
+import { buildClip, exportGLB } from './anim.js';
+import { exportSceneZip } from './sceneio.js';
 
-const $ = (id) => document.getElementById(id);
-const CAPTURE_SIZE = 1024;
-const ORTHO_H = 2.4;      // sichtbare Höhe der 4 Ansichten in Metern
-const CENTER_Y = 0.98;
 const COL_SEL = new THREE.Color(0xff8a3d);
 const COL_HOVER = new THREE.Color(0x9cc8ff);
 const BG_EDIT = new THREE.Color(0x2b2e33);
 const BG_VIEW = new THREE.Color(0xffffff);
 
+const sceneId = param('scene');
+if (!sceneId) location.href = 'index.html';
+const store = requireStore();
+const sync = new SceneSync(store, sceneId);
+document.querySelectorAll('[data-nav]').forEach((a) => { a.href = `${a.dataset.nav}?scene=${sceneId}`; });
+bindStatus(sync, $('syncState'));
+
 // ------------------------------------------------------------------ Szene
 const scene = new THREE.Scene();
 scene.background = BG_EDIT;
-scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 1.7));
-const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
-keyLight.target.position.set(0, 1, 0);
-scene.add(keyLight, keyLight.target);
-const grid = new THREE.GridHelper(4, 16, 0x8a8a8a, 0x5a5a5a);
-scene.add(grid);
+const { key: keyLight } = addStudio(scene);
 
 const man = createMannequin();
 scene.add(man.root);
@@ -34,7 +35,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 vp.prepend(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 100);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 100);
 camera.position.set(1.8, 1.55, 3.3);
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.target.set(0, 0.95, 0);
@@ -60,38 +61,13 @@ new ResizeObserver(() => {
   camera.updateProjectionMatrix();
 }).observe(vp);
 
-// ------------------------------------------------------------------ 4 Ansichten
-function makeOrtho(x, z) {
-  const c = new THREE.OrthographicCamera(-ORTHO_H / 2, ORTHO_H / 2, ORTHO_H / 2, -ORTHO_H / 2, 0.1, 50);
-  c.position.set(x, CENTER_Y, z);
-  c.lookAt(0, CENTER_Y, 0);
-  c.updateMatrixWorld();
-  return c;
-}
-// Figur schaut nach +Z, ihre linke Seite ist +X
-const orthoCams = {
-  front: makeOrtho(0, 10),
-  back: makeOrtho(0, -10),
-  left: makeOrtho(10, 0),
-  right: makeOrtho(-10, 0),
-};
-
+// ------------------------------------------------------------------ 4 Ansichten (live)
+const orthoCams = makeOrthoCams();
 const orthoCanvas = $('orthoCanvas');
 const orthoRenderer = new THREE.WebGLRenderer({ canvas: orthoCanvas, antialias: true });
 orthoRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 orthoRenderer.setScissorTest(true);
 new ResizeObserver(() => orthoRenderer.setSize(orthoCanvas.clientWidth, orthoCanvas.clientWidth, false)).observe(orthoCanvas);
-
-const captureRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-captureRenderer.setPixelRatio(1);
-captureRenderer.setSize(CAPTURE_SIZE, CAPTURE_SIZE, false);
-
-const _right = new THREE.Vector3();
-function lightFor(cam) {
-  _right.setFromMatrixColumn(cam.matrixWorld, 0);
-  keyLight.position.copy(cam.position).normalize().multiplyScalar(5)
-    .addScaledVector(_right, 1.8).add(new THREE.Vector3(0, 3.5, 0));
-}
 
 function renderOrtho() {
   const s = orthoRenderer.getSize(new THREE.Vector2());
@@ -103,27 +79,11 @@ function renderOrtho() {
     const [x, y] = layout[v.key];
     orthoRenderer.setViewport(x, y, h, h);
     orthoRenderer.setScissor(x, y, h, h);
-    lightFor(orthoCams[v.key]);
+    lightFor(keyLight, orthoCams[v.key]);
     orthoRenderer.render(scene, orthoCams[v.key]);
   }
   scene.background = BG_EDIT;
   tcHelper.visible = !!tc.object;
-}
-
-function captureViews() {
-  man.setHighlights({});
-  tcHelper.visible = false;
-  scene.background = BG_VIEW;
-  const out = {};
-  for (const v of VIEWS) {
-    lightFor(orthoCams[v.key]);
-    captureRenderer.render(scene, orthoCams[v.key]);
-    out[v.key] = captureRenderer.domElement.toDataURL('image/png');
-  }
-  scene.background = BG_EDIT;
-  tcHelper.visible = !!tc.object;
-  refreshHighlights();
-  return out;
 }
 
 // ------------------------------------------------------------------ Auswahl
@@ -153,6 +113,7 @@ function select(bone) {
   if (bone) {
     if (mode === 'translate' && bone.name !== 'Hips') setMode('rotate');
     tc.attach(bone);
+    tc.setSize(isHandBone(bone.name) ? 0.55 : 0.8);
   } else {
     tc.detach();
   }
@@ -198,6 +159,16 @@ cv.addEventListener('pointermove', (e) => {
   hoverQueued = e;
 });
 cv.addEventListener('pointerleave', () => { if (hovered) { hovered = null; refreshHighlights(); } });
+// Doppelklick: Kamera auf das Teil zentrieren (praktisch für Finger)
+cv.addEventListener('dblclick', (e) => {
+  const b = pick(e);
+  if (!b) return;
+  const p = b.getWorldPosition(new THREE.Vector3());
+  const off = camera.position.clone().sub(orbit.target);
+  const dist = isHandBone(b.name) ? 0.45 : Math.min(off.length(), 2.2);
+  orbit.target.copy(p);
+  camera.position.copy(p).add(off.setLength(dist));
+});
 
 // ------------------------------------------------------------------ Gelenk-Regler
 const AXES = ['x', 'y', 'z'];
@@ -231,6 +202,33 @@ function updateSliders(except) {
   });
 }
 
+// ------------------------------------------------------------------ Hände
+document.querySelectorAll('.hand-row').forEach((row) => {
+  const side = row.dataset.side;
+  const sel = row.querySelector('select');
+  const rng = row.querySelector('input');
+  sel.innerHTML = '<option value="">Vorlage …</option>' +
+    Object.entries(HAND_PRESETS).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
+  sel.onchange = () => {
+    if (!sel.value) return;
+    poseAction(() => man.applyHandPreset(side, sel.value));
+    sel.value = '';
+  };
+  let editing = false;
+  rng.addEventListener('input', () => {
+    if (!editing) { pushUndo(); editing = true; }
+    man.setHandCurl(side, rng.value / 100);
+    updateSliders();
+  });
+  rng.addEventListener('change', () => { editing = false; onPoseChanged(); });
+});
+function updateHandSliders() {
+  document.querySelectorAll('.hand-row').forEach((row) => {
+    const r = row.querySelector('input');
+    if (document.activeElement !== r) r.value = Math.round(man.getHandCurl(row.dataset.side) * 100);
+  });
+}
+
 // ------------------------------------------------------------------ Undo
 const undoStack = [];
 const redoStack = [];
@@ -260,6 +258,7 @@ function redo() {
 let dirty = false;
 function onPoseChanged() {
   updateSliders();
+  updateHandSliders();
   updUndo();
   const cur = currentPkg();
   dirty = !!cur && JSON.stringify(cur.pose) !== JSON.stringify(man.getPose());
@@ -268,45 +267,51 @@ function onPoseChanged() {
 function poseAction(fn) { pushUndo(); fn(); onPoseChanged(); }
 
 // ------------------------------------------------------------------ Pakete
-let project = { settings: { fps: 24, defaultFrames: 12 }, packages: [] };
 let currentId = null;
-let lastSig = '';
-const currentPkg = () => project.packages.find((p) => p.id === currentId) || null;
+const S = () => sync.scene;
+const currentPkg = () => S()?.packages.find((p) => p.id === currentId) || null;
 
-async function loadProject() {
-  project = await api.project();
-  lastSig = JSON.stringify(project);
-  $('fps').value = project.settings.fps;
+function renderAll(force = true) {
   if (currentId && !currentPkg()) currentId = null;
+  $('sceneName').textContent = S().name;
+  document.title = `${S().name} – Pose-Editor`;
+  if (document.activeElement !== $('fps')) $('fps').value = S().fps || 24;
   renderStrip();
-  fillPkgPanel();
+  fillPkgPanel(force);
 }
 
 function renderStrip() {
   const strip = $('strip');
-  strip.innerHTML = project.packages.map((p, i) => {
-    const drawn = Object.values(p.drawings || {}).some(Boolean);
+  const pk = S().packages;
+  strip.innerHTML = pk.map((p, i) => {
+    const drawn = VIEWS.some((v) => sync.hasDrawing(p.id, v.key));
     return `<div class="card ${p.id === currentId ? 'sel' : ''}" data-id="${p.id}" title="${esc(p.note)}">
-      <img src="${viewUrl(p, 'front')}" alt="" draggable="false">
+      <div class="imgs"><img data-r="${p.id}" alt="" draggable="false"><img data-d="${p.id}" alt="" draggable="false" hidden></div>
       <span class="n">${i + 1}</span>${drawn ? '<span class="pen">✎</span>' : ''}
       <div class="t">${esc(p.name)} · ${p.frames}f</div>
     </div>`;
   }).join('') + '<div class="card add" id="addCard" title="Aktuelle Pose als neues Paket">+</div>';
+  for (const p of pk) {
+    renderURL(p.pose, 'front', 256).then((u) => { const im = strip.querySelector(`[data-r="${p.id}"]`); if (im) im.src = u; });
+    sync.drawingURL(p.id, 'front').then((u) => {
+      const im = strip.querySelector(`[data-d="${p.id}"]`);
+      if (im && u) { im.src = u; im.hidden = false; }
+    }).catch(() => {});
+  }
   strip.querySelectorAll('.card[data-id]').forEach((el) => el.addEventListener('click', () => openPkg(el.dataset.id)));
   $('addCard').addEventListener('click', newPkg);
-  const idx = project.packages.findIndex((p) => p.id === currentId);
+  const idx = pk.findIndex((p) => p.id === currentId);
   $('btnLeft').disabled = idx <= 0;
-  $('btnRight').disabled = idx < 0 || idx >= project.packages.length - 1;
-  $('pkgCount').textContent = `${project.packages.length} Pakete`;
+  $('btnRight').disabled = idx < 0 || idx >= pk.length - 1;
+  $('pkgCount').textContent = `${pk.length} Pakete`;
   strip.querySelector('.card.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function fillPkgPanel(force = true) {
   const p = currentPkg();
-  const fields = ['pkgName', 'pkgFrames', 'pkgNote', 'btnUpdatePkg', 'btnDupPkg', 'btnDelPkg'];
-  fields.forEach((f) => { $(f).disabled = !p; });
-  $('pkgTitle').textContent = p ? `#${project.packages.indexOf(p) + 1}` : '– keins gewählt –';
-  if (!p) { $('pkgName').value = ''; $('pkgNote').value = ''; return; }
+  ['pkgName', 'pkgFrames', 'pkgNote', 'btnUpdatePkg', 'btnDupPkg', 'btnDelPkg'].forEach((f) => { $(f).disabled = !p; });
+  $('pkgTitle').textContent = p ? `#${S().packages.indexOf(p) + 1}` : '– keins gewählt –';
+  if (!p) { $('pkgName').value = ''; $('pkgNote').value = ''; onPoseChanged(); return; }
   const set = (id, val) => { if (force || document.activeElement !== $(id)) $(id).value = val; };
   set('pkgName', p.name);
   set('pkgFrames', p.frames);
@@ -316,114 +321,108 @@ function fillPkgPanel(force = true) {
 
 function openPkg(id) {
   if (playing) stopPlay();
-  const p = project.packages.find((x) => x.id === id);
+  const p = S().packages.find((x) => x.id === id);
   if (!p) return;
-  if (p.pose) {
-    pushUndo();
-    man.setPose(p.pose);
-  }
+  if (p.pose) { pushUndo(); man.setPose(p.pose); }
   currentId = id;
   renderStrip();
   fillPkgPanel();
-  updateSliders();
 }
 
-async function newPkg() {
+function newPkg() {
   if (playing) stopPlay();
-  try {
-    const pkg = await api.create({
-      pose: man.getPose(),
-      renders: captureViews(),
-      after: currentId,
-      frames: project.settings.defaultFrames,
-    });
-    currentId = pkg.id;
-    await loadProject();
-    toast(`„${pkg.name}“ gespeichert`);
-  } catch (e) { toast('Fehler: ' + e.message, 4000); }
+  const pkg = {
+    id: uid(),
+    name: `Paket ${S().packages.length + 1}`,
+    note: '',
+    frames: S().defaultFrames || 12,
+    pose: man.getPose(),
+  };
+  const after = currentId;
+  sync.change((s) => {
+    const i = s.packages.findIndex((p) => p.id === after);
+    s.packages.splice(i < 0 ? s.packages.length : i + 1, 0, pkg);
+    return s;
+  }, { message: `Paket „${pkg.name}“ angelegt` });
+  currentId = pkg.id;
+  renderAll();
+  toast(`„${pkg.name}“ gespeichert`);
 }
 
-async function updatePkg() {
+function patchPkg(id, patch, message = 'Paket geändert') {
+  sync.change((s) => {
+    const p = s.packages.find((x) => x.id === id);
+    if (p) Object.assign(p, patch);
+    return s;
+  }, { message });
+  renderAll(false);
+}
+
+function updatePkg() {
   const p = currentPkg();
   if (!p) return;
-  if (Object.values(p.drawings || {}).some(Boolean) &&
+  if (VIEWS.some((v) => sync.hasDrawing(p.id, v.key)) &&
       !confirm('Dieses Paket hat Zeichnungen. Sie bleiben erhalten, passen aber evtl. nicht mehr zur neuen Pose. Trotzdem übernehmen?')) return;
-  await api.update(p.id, { pose: man.getPose(), renders: captureViews() });
-  await loadProject();
+  patchPkg(p.id, { pose: man.getPose() }, 'Pose aktualisiert');
   toast('Pose im Paket aktualisiert');
 }
 
-async function patchPkg(field, value) {
+function movePkg(dir) {
+  const id = currentId;
+  sync.change((s) => {
+    const i = s.packages.findIndex((p) => p.id === id);
+    const j = i + dir;
+    if (i >= 0 && j >= 0 && j < s.packages.length) [s.packages[i], s.packages[j]] = [s.packages[j], s.packages[i]];
+    return s;
+  }, { message: 'Reihenfolge geändert' });
+  renderAll();
+}
+
+function dupPkg() {
+  const src = currentPkg();
+  if (!src) return;
+  const copy = { ...structuredClone(src), id: uid(), name: src.name + ' Kopie' };
+  sync.change((s) => {
+    const i = s.packages.findIndex((p) => p.id === src.id);
+    s.packages.splice(i < 0 ? s.packages.length : i + 1, 0, copy);
+    return s;
+  }, { message: 'Paket dupliziert' });
+  currentId = copy.id;
+  renderAll();
+}
+
+function delPkg() {
   const p = currentPkg();
-  if (!p) return;
-  await api.update(p.id, { [field]: value });
-  await loadProject();
+  if (!p || !confirm(`„${p.name}“ inkl. Zeichnungen löschen?`)) return;
+  sync.change((s) => { s.packages = s.packages.filter((x) => x.id !== p.id); return s; }, {
+    files: VIEWS.map((v) => ({ pkgId: p.id, view: v.key, blob: null })),
+    message: `Paket „${p.name}“ gelöscht`,
+  });
+  currentId = null;
+  renderAll();
 }
 
-async function movePkg(dir) {
-  const ids = project.packages.map((p) => p.id);
-  const i = ids.indexOf(currentId);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  await api.order(ids);
-  await loadProject();
+function renameScene() {
+  const n = prompt('Name der Szene:', S().name);
+  if (!n || n.trim() === S().name) return;
+  sync.change((s) => { s.name = n.trim(); return s; }, { message: 'Szene umbenannt' });
+  renderAll(false);
 }
 
-// Andere Geräte (iPad) ändern Zeichnungen → regelmäßig nachladen
-setInterval(async () => {
-  if (document.hidden) return;
-  try {
-    const p = await api.project();
-    const sig = JSON.stringify(p);
-    if (sig !== lastSig) {
-      lastSig = sig;
-      project = p;
-      if (currentId && !currentPkg()) currentId = null;
-      renderStrip();
-      fillPkgPanel(false);
-    }
-  } catch { /* Server kurz weg */ }
-}, 4000);
+sync.addEventListener('change', (e) => { if (!e.detail.local) renderAll(false); });
 
-// ------------------------------------------------------------------ Animation (Vorschau + GLB)
-function buildClip(forExport = false) {
-  const pk = project.packages.filter((p) => p.pose);
-  const fps = project.settings.fps || 24;
-  const times = [];
-  let t = 0;
-  for (const p of pk) { times.push(t); t += (p.frames || 12) / fps; }
-  const tracks = [];
-  for (const b of man.boneList) {
-    const vals = [];
-    let prev = null;
-    for (const p of pk) {
-      const q = (p.pose.bones?.[b.name] || [0, 0, 0, 1]).slice();
-      // kürzesten Weg erzwingen, damit Blender/Unreal nicht "falsch herum" drehen
-      if (prev && prev[0] * q[0] + prev[1] * q[1] + prev[2] * q[2] + prev[3] * q[3] < 0) q.forEach((v, k) => { q[k] = -v; });
-      vals.push(...q);
-      prev = q;
-    }
-    tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, vals));
-  }
-  const hips = [];
-  for (const p of pk) hips.push(...(p.pose.hips || man.rest.Hips.toArray()));
-  tracks.push(new THREE.VectorKeyframeTrack('Hips.position', times, hips));
-  const duration = forExport ? times[times.length - 1] || 0 : t;
-  return new THREE.AnimationClip('Animation', duration, tracks);
-}
-
+// ------------------------------------------------------------------ Vorschau + Export
 let playing = false;
 let mixer = null;
 let poseBeforePlay = null;
 const clock = new THREE.Clock();
 
 function startPlay() {
-  if (!project.packages.some((p) => p.pose)) return toast('Noch keine Pakete');
+  if (!S().packages.some((p) => p.pose)) return toast('Noch keine Pakete');
   poseBeforePlay = man.getPose();
   select(null);
   mixer = new THREE.AnimationMixer(man.root);
-  mixer.clipAction(buildClip()).play();
+  mixer.clipAction(buildClip(man, S().packages, S().fps || 24)).play();
   playing = true;
   clock.getDelta();
   $('btnPlay').textContent = '■ Stopp';
@@ -438,28 +437,25 @@ function stopPlay() {
   $('btnPlay').textContent = '▶ Vorschau abspielen';
 }
 
-async function exportGLB() {
-  if (!project.packages.some((p) => p.pose)) return toast('Noch keine Pakete zum Exportieren');
-  stopPlay();
-  const saved = man.getPose();
-  const selBefore = selected;
-  select(null);
-  man.setHighlights({});
-  man.setRestPose();
+async function doExportGLB() {
+  if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
   try {
-    const glb = await new GLTFExporter().parseAsync(man.root, { binary: true, animations: [buildClip(true)] });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
-    a.download = 'animation.glb';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast('animation.glb exportiert');
-  } catch (e) {
-    toast('Export-Fehler: ' + e.message, 4000);
-  } finally {
-    man.setPose(saved);
-    select(selBefore);
-  }
+    const glb = await exportGLB(S().packages, S().fps || 24, S().name);
+    download(new Blob([glb], { type: 'model/gltf-binary' }), `${safeName(S().name)}.glb`);
+    toast('GLB exportiert');
+  } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
+}
+
+async function doExportZip() {
+  const b = $('btnZip');
+  b.disabled = true;
+  try {
+    await sync.idle();
+    const zip = await exportSceneZip(sync, (t) => { b.textContent = t + ' …'; });
+    download(zip, `${safeName(S().name)}.zip`);
+  } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
+  b.textContent = 'Alles als ZIP';
+  b.disabled = false;
 }
 
 // ------------------------------------------------------------------ UI-Verdrahtung
@@ -479,22 +475,21 @@ $('btnLtoR').onclick = () => poseAction(() => man.mirror('LtoR'));
 $('btnRtoL').onclick = () => poseAction(() => man.mirror('RtoL'));
 $('btnNewPkg').onclick = newPkg;
 $('btnUpdatePkg').onclick = updatePkg;
-$('btnDupPkg').onclick = async () => { const p = await api.duplicate(currentId); currentId = p.id; await loadProject(); };
-$('btnDelPkg').onclick = async () => {
-  const p = currentPkg();
-  if (!p || !confirm(`„${p.name}“ inkl. Zeichnungen löschen?`)) return;
-  await api.remove(p.id);
-  currentId = null;
-  await loadProject();
-};
+$('btnDupPkg').onclick = dupPkg;
+$('btnDelPkg').onclick = delPkg;
 $('btnLeft').onclick = () => movePkg(-1);
 $('btnRight').onclick = () => movePkg(1);
-$('pkgName').onchange = (e) => patchPkg('name', e.target.value);
-$('pkgFrames').onchange = (e) => patchPkg('frames', Math.max(1, +e.target.value || 1));
-$('pkgNote').onchange = (e) => patchPkg('note', e.target.value);
-$('fps').onchange = async (e) => { project.settings = await api.settings({ fps: Math.max(1, +e.target.value || 24) }); };
+$('pkgName').onchange = (e) => patchPkg(currentId, { name: e.target.value });
+$('pkgFrames').onchange = (e) => patchPkg(currentId, { frames: Math.max(1, +e.target.value || 1) });
+$('pkgNote').onchange = (e) => patchPkg(currentId, { note: e.target.value });
+$('fps').onchange = (e) => {
+  const fps = Math.max(1, Math.min(120, +e.target.value || 24));
+  sync.change((s) => { s.fps = fps; return s; }, { message: 'FPS geändert' });
+};
 $('btnPlay').onclick = () => (playing ? stopPlay() : startPlay());
-$('btnGLB').onclick = exportGLB;
+$('btnGLB').onclick = doExportGLB;
+$('btnZip').onclick = doExportZip;
+$('sceneName').onclick = renameScene;
 
 window.addEventListener('keydown', (e) => {
   if (e.target.closest('input, textarea, select')) return;
@@ -509,6 +504,9 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'n') newPkg();
   else if (k === ' ' && !e.target.closest('button')) { e.preventDefault(); $('btnPlay').click(); }
 });
+window.addEventListener('beforeunload', (e) => {
+  if (sync.queue.length) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // ------------------------------------------------------------------ Loop
 renderer.setAnimationLoop(() => {
@@ -517,14 +515,21 @@ renderer.setAnimationLoop(() => {
   orbit.update();
   tcHelper.visible = !!tc.object;
   camera.updateMatrixWorld();
-  lightFor(camera);
+  lightFor(keyLight, camera);
   renderer.render(scene, camera);
   renderOrtho();
 });
 
 buildSliders();
 updUndo();
-loadProject().catch((e) => toast('Server nicht erreichbar: ' + e.message, 5000));
+updateHandSliders();
+sync.load().then(() => {
+  renderAll();
+  sync.startPolling();
+}).catch((e) => {
+  toast('Szene konnte nicht geladen werden: ' + e.message, 6000);
+  if (e.status === 404) setTimeout(() => { location.href = 'index.html'; }, 2000);
+});
 
 // für Tests/Debugging
-window.__app = { man, captureViews, buildClip, exportGLB, select, project: () => project };
+window.__app = { man, sync, select };

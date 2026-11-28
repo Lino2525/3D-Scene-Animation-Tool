@@ -137,3 +137,46 @@ body.draw { overflow: hidden; touch-action: none; -webkit-user-select: none; use
 .home a.big:hover { border-color: var(--accent); }
 .home a.big b { font-size: 18px; display: block; margin-bottom: 6px; }
 body.draw textarea, body.draw select { -webkit-user-select: text; user-select: text; touch-action: auto; }
+
+/* ---------- Szenen / Kopf ---------- */
+header.top a.back { color: var(--muted); text-decoration: none; font-size: 20px; padding: 2px 8px; border-radius: 6px; }
+header.top a.back:hover { background: var(--panel-2); color: var(--text); }
+.scene-title { cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scene-title:hover { color: var(--accent); }
+.sync { font-size: 12px; color: var(--muted); min-width: 120px; text-align: right; }
+.sync[data-state="saving"] { color: var(--accent-2); }
+.sync[data-state="error"] { color: var(--danger); }
+.scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+.scene-card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+.scene-card .thumb { display: block; background: #fff; aspect-ratio: 16 / 9; overflow: hidden; }
+.scene-card .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center 35%; display: block; }
+.scene-card .info { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.scene-card .info b { font-size: 16px; }
+.btnlike { display: inline-block; cursor: pointer; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 14px; }
+.btnlike:hover { border-color: #555a62; }
+section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+label.choice { display: block; color: var(--text); font-size: 14px; cursor: pointer; }
+label.choice input { margin-right: 6px; }
+.fields { margin: 12px 0 4px 24px; display: flex; flex-direction: column; gap: 10px; }
+.fields label { color: var(--muted); }
+details summary { cursor: pointer; color: var(--accent-2); }
+details ol { line-height: 1.6; padding-left: 20px; }
+code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+
+/* Paket-Karten mit Zeichnung darüber */
+.card .imgs { position: relative; aspect-ratio: 1; background: #fff; }
+.card .imgs img { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; object-fit: cover; }
+
+/* Hände */
+.hand-row { display: grid; grid-template-columns: 18px 1fr 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.hand-row select { padding: 4px 6px; }
+.hand-row input[type=range] { width: 100%; padding: 0; }
+
+/* Zeichnen */
+.stage .loading { position: absolute; inset: auto 0 0 auto; width: auto; height: auto; color: #555; font-size: 12px; padding: 4px 8px; }
+.overview figure img.ov-draw { position: absolute; inset: 0; height: 100%; }
+
+/* Storyboard: Zeichnung über Render */
+.sb-views .stack { position: relative; display: block; }
+.sb-views .stack img + img { position: absolute; inset: 0; border-color: transparent; background: transparent; }
