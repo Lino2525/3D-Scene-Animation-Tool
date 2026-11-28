@@ -285,6 +285,7 @@ async function show() {
   layer = L;
   $('renderImg').src = renderSrc;
   const prev = pkgs()[pkgIdx - 1];
+  $('copyPrev').disabled = !prev;
   $('onionImg').hidden = !(onion && prev);
   if (onion && prev) $('onionImg').src = await renderURL(prev.pose, view);
   const stage = $('stage');
@@ -330,6 +331,31 @@ $('clear').onclick = () => {
   layer.empty = true;
   scheduleSave(layer);
 };
+// Zeichnung derselben Ansicht aus dem vorherigen Paket übernehmen
+async function copyFromPrev() {
+  const prev = pkgs()[pkgIdx - 1];
+  if (!layer || !prev) return toast('Es gibt kein vorheriges Paket');
+  const L = layer;
+  const prevL = layers.get(`${prev.id}:${L.view}`);
+  let src = null;
+  if (prevL && (prevL.dirty || prevL.loadedFrom !== undefined)) {
+    if (!prevL.empty) src = prevL.canvas;          // schon geladen/ungespeichert: direkt nehmen
+  } else {
+    const url = await sync.drawingURL(prev.id, L.view);
+    if (url) src = await loadImage(url);
+  }
+  const label = VIEWS.find((v) => v.key === L.view).label;
+  if (!src) return toast(`In Paket ${pkgIdx} (${label}) ist nichts gezeichnet`, 2500);
+  if (!L.empty && !confirm('Hier ist schon etwas gezeichnet. Die Zeichnung aus dem vorherigen Paket wird darübergelegt. Fortfahren?')) return;
+  snapshot(L);
+  L.ctx.globalCompositeOperation = 'source-over';
+  L.ctx.drawImage(src, 0, 0, SIZE, SIZE);
+  L.empty = false;
+  scheduleSave(L);
+  toast(`Zeichnung aus Paket ${pkgIdx} übernommen (↶ macht es rückgängig)`, 2500);
+}
+$('copyPrev').onclick = copyFromPrev;
+
 $('onion').onclick = () => { onion = !onion; $('onion').classList.toggle('active', onion); show(); };
 $('penOnly').classList.toggle('active', penOnly);
 $('penOnly').onclick = () => {
