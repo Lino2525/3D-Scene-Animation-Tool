@@ -53,6 +53,7 @@ Arbeiten beide Geräte gleichzeitig an einer Szene, werden die Änderungen autom
 - Paket und Ansicht wählen. „Alle 4“ zeigt die Übersicht.
 - Stift (druckempfindlich), Linie, Pfeil, Radierer, 6 Farben.
 - **Nur Pencil**: Sobald der Pencil benutzt wurde, zeichnen Finger und Handballen nicht mehr.
+- **Vom vorherigen Paket**: übernimmt die Zeichnung derselben Ansicht aus dem vorherigen Paket (z. B. Spirale am Arm, der sich nicht bewegt). Mit ↶ rückgängig.
 - **Zwiebelhaut**: Das vorherige Paket scheint durch.
 - Gespeichert wird automatisch ein paar Sekunden nach dem letzten Strich und beim Wechseln der Ansicht.
 
