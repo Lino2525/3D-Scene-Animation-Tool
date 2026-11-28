@@ -44,6 +44,7 @@
     <button id="redo" title="Wiederholen">↷</button>
     <button id="clear" class="danger">Leeren</button>
     <span class="spacer"></span>
+    <button id="mirror" title="Spiegel-Zeichnen: aus → senkrechte Achse (links↔rechts) → waagerechte Achse (oben↕unten)">⇋ Spiegeln: aus</button>
     <button id="copyPrev" title="Zeichnung dieser Ansicht aus dem vorherigen Paket übernehmen (rückgängig mit ↶)">⧉ Vom vorherigen Paket</button>
     <button id="onion" title="Vorheriges Paket durchscheinen lassen">Zwiebelhaut</button>
     <button id="penOnly" title="Finger zeichnen nicht, sobald der Apple Pencil benutzt wurde">Nur Pencil</button>
@@ -54,6 +55,7 @@
       <img class="onion" id="onionImg" alt="" hidden>
       <img id="renderImg" alt="">
       <div class="loading" id="stageLoading" hidden>Lädt …</div>
+      <div class="guide" id="guide" hidden><div class="gline"></div><div class="gknob" title="Ziehen = Achse verschieben, Doppeltipp = Mitte"></div></div>
     </div>
     <div class="overview" id="overview" hidden></div>
     <p id="empty" class="muted" hidden>Noch keine Pakete in dieser Szene. Lege im Pose-Editor eine Pose als Paket an.</p>

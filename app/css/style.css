@@ -180,3 +180,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 /* Storyboard: Zeichnung über Render */
 .sb-views .stack { position: relative; display: block; }
 .sb-views .stack img + img { position: absolute; inset: 0; border-color: transparent; background: transparent; }
+
+/* Spiegel-Achse beim Zeichnen */
+.stage .guide { pointer-events: none; z-index: 5; }
+.guide .gline { position: absolute; }
+.guide.v .gline { left: var(--pos); top: 0; bottom: 0; border-left: 2px dashed rgba(30, 136, 229, .75); transform: translateX(-1px); }
+.guide.h .gline { top: var(--pos); left: 0; right: 0; border-top: 2px dashed rgba(30, 136, 229, .75); transform: translateY(-1px); }
+.guide .gknob {
+  position: absolute; width: 30px; height: 30px; border-radius: 50%; pointer-events: auto; touch-action: none;
+  background: #1e88e5; border: 3px solid #fff; box-shadow: 0 1px 6px #0006; cursor: grab;
+}
+.guide.v .gknob { left: var(--pos); top: 6px; transform: translateX(-50%); cursor: ew-resize; }
+.guide.h .gknob { top: var(--pos); left: 6px; transform: translateY(-50%); cursor: ns-resize; }
