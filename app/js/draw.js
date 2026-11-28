@@ -1,6 +1,6 @@
 import { VIEWS, $, toast, esc, param, bindStatus, loadImage } from './common.js';
 import { requireStore, SceneSync } from './store.js';
-import { renderURL } from './views.js';
+import { renderURL, ORTHO_H } from './views.js';
 
 const SIZE = 1024;
 const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#222222'];
@@ -22,6 +22,9 @@ let color = COLORS[0];
 let onion = false;
 let penOnly = localStorage.getItem('penOnly') !== '0';
 let penSeen = false;
+let mirror = 'off';                       // 'off' | 'v' (senkrechte Achse) | 'h' (waagerechte Achse)
+const axis = { v: SIZE / 2, h: SIZE / 2 }; // Position der Spiegelachse in Bildpixeln
+const axisMoved = { v: false, h: false };
 
 const layers = new Map(); // `${pkgId}:${view}` → Layer
 let layer = null;
@@ -142,6 +145,25 @@ function attachPointer(L) {
     ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
   };
 
+  const mir = (pt) => (mirror === 'v' ? { ...pt, x: 2 * axis.v - pt.x } : mirror === 'h' ? { ...pt, y: 2 * axis.h - pt.y } : null);
+  const dot = (pt) => {
+    L.ctx.beginPath();
+    L.ctx.arc(pt.x, pt.y, width(pt) / 2, 0, Math.PI * 2);
+    L.ctx.fill();
+  };
+  const curve = (a, c, b, w) => {
+    const ctx = L.ctx;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
+    ctx.stroke();
+  };
+  const shapes = (a, b, w) => {
+    drawShape(a, b, w);
+    if (mirror !== 'off') drawShape(mir(a), mir(b), w);
+  };
+
   const drawShape = (a, b, w) => {
     const ctx = L.ctx;
     style(ctx);
@@ -176,9 +198,8 @@ function attachPointer(L) {
                base: tool === 'line' || tool === 'arrow' ? L.ctx.getImageData(0, 0, SIZE, SIZE) : null };
     if (tool === 'pen' || tool === 'eraser') {
       style(L.ctx);
-      L.ctx.beginPath();
-      L.ctx.arc(pt.x, pt.y, width(pt) / 2, 0, Math.PI * 2);
-      L.ctx.fill();
+      dot(pt);
+      if (mirror !== 'off') dot(mir(pt));
     }
   });
 
@@ -187,7 +208,7 @@ function attachPointer(L) {
     e.preventDefault();
     if (tool === 'line' || tool === 'arrow') {
       L.ctx.putImageData(active.base, 0, 0);
-      drawShape(active.start, pos(e), size() * 1.2);
+      shapes(active.start, pos(e), size() * 1.2);
       return;
     }
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -196,11 +217,8 @@ function attachPointer(L) {
     for (const ev of (events.length ? events : [e])) {
       const pt = pos(ev);
       const mid = { x: (active.last.x + pt.x) / 2, y: (active.last.y + pt.y) / 2 };
-      ctx.lineWidth = width(pt);
-      ctx.beginPath();
-      ctx.moveTo(active.lastMid.x, active.lastMid.y);
-      ctx.quadraticCurveTo(active.last.x, active.last.y, mid.x, mid.y);
-      ctx.stroke();
+      curve(active.lastMid, active.last, mid, width(pt));
+      if (mirror !== 'off') curve(mir(active.lastMid), mir(active.last), mir(mid), width(pt));
       active.last = pt;
       active.lastMid = mid;
     }
@@ -210,7 +228,7 @@ function attachPointer(L) {
     if (!active || e.pointerId !== active.id) return;
     if (tool === 'line' || tool === 'arrow') {
       L.ctx.putImageData(active.base, 0, 0);
-      drawShape(active.start, pos(e), size() * 1.2);
+      shapes(active.start, pos(e), size() * 1.2);
     }
     L.ctx.globalCompositeOperation = 'source-over';
     active = null;
@@ -291,6 +309,9 @@ async function show() {
   const stage = $('stage');
   stage.querySelectorAll('canvas').forEach((c) => c !== L.canvas && c.remove());
   if (!L.canvas.parentNode) stage.appendChild(L.canvas);
+  stage.appendChild($('guide'));
+  defaultAxis(p, view);
+  updateGuide();
   fitStage();
   updUndo();
 }
@@ -355,6 +376,52 @@ async function copyFromPrev() {
   toast(`Zeichnung aus Paket ${pkgIdx} übernommen (↶ macht es rückgängig)`, 2500);
 }
 $('copyPrev').onclick = copyFromPrev;
+
+// ------------------------------------------------------------------ Spiegel-Zeichnen
+const MIRROR_LABEL = { off: '⇋ Spiegeln: aus', v: '⇋ Spiegeln: ↔', h: '⇋ Spiegeln: ↕' };
+// senkrechte Achse standardmäßig durch die Körpermitte (Hüfte) der aktuellen Ansicht
+function defaultAxis(p, v) {
+  if (!axisMoved.v) {
+    const [hx, , hz] = p.pose?.hips || [0, 0, 0];
+    const off = { front: hx, back: -hx, left: -hz, right: hz }[v] || 0;
+    axis.v = SIZE / 2 + off * SIZE / ORTHO_H;
+  }
+}
+function updateGuide() {
+  const g = $('guide');
+  g.hidden = mirror === 'off' || view === 'all';
+  g.className = 'guide ' + mirror;
+  const pct = ((mirror === 'h' ? axis.h : axis.v) / SIZE) * 100;
+  g.style.setProperty('--pos', pct + '%');
+  $('mirror').textContent = MIRROR_LABEL[mirror];
+  $('mirror').classList.toggle('active', mirror !== 'off');
+}
+$('mirror').onclick = () => {
+  mirror = { off: 'v', v: 'h', h: 'off' }[mirror];
+  updateGuide();
+};
+// Achse am Griff verschieben (Doppeltipp auf den Griff = zurück zur Mitte)
+{
+  const knob = document.querySelector('#guide .gknob');
+  let drag = false;
+  knob.addEventListener('pointerdown', (e) => { drag = true; knob.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation(); });
+  knob.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const r = $('stage').getBoundingClientRect();
+    if (mirror === 'h') { axis.h = Math.min(SIZE, Math.max(0, (e.clientY - r.top) * SIZE / r.height)); axisMoved.h = true; }
+    else { axis.v = Math.min(SIZE, Math.max(0, (e.clientX - r.left) * SIZE / r.width)); axisMoved.v = true; }
+    updateGuide();
+  });
+  const stop = () => { drag = false; };
+  knob.addEventListener('pointerup', stop);
+  knob.addEventListener('pointercancel', stop);
+  knob.addEventListener('dblclick', () => {
+    axisMoved[mirror === 'h' ? 'h' : 'v'] = false;
+    axis.h = SIZE / 2;
+    if (pkg()) defaultAxis(pkg(), view);
+    updateGuide();
+  });
+}
 
 $('onion').onclick = () => { onion = !onion; $('onion').classList.toggle('active', onion); show(); };
 $('penOnly').classList.toggle('active', penOnly);

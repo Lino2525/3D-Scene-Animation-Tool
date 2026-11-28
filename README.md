@@ -54,6 +54,7 @@ Arbeiten beide Geräte gleichzeitig an einer Szene, werden die Änderungen autom
 - Stift (druckempfindlich), Linie, Pfeil, Radierer, 6 Farben.
 - **Nur Pencil**: Sobald der Pencil benutzt wurde, zeichnen Finger und Handballen nicht mehr.
 - **Vom vorherigen Paket**: übernimmt die Zeichnung derselben Ansicht aus dem vorherigen Paket (z. B. Spirale am Arm, der sich nicht bewegt). Mit ↶ rückgängig.
+- **Spiegeln**: gestrichelte Achse senkrecht (↔) oder waagerecht (↕). Was du auf einer Seite zeichnest, erscheint gespiegelt auf der anderen. Die Achse sitzt automatisch in der Körpermitte und lässt sich am blauen Griff verschieben (Doppeltipp = zurück).
 - **Zwiebelhaut**: Das vorherige Paket scheint durch.
 - Gespeichert wird automatisch ein paar Sekunden nach dem letzten Strich und beim Wechseln der Ansicht.
 
