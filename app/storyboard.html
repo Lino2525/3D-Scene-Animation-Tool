@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storyboard – 3D Scene Animation Tool</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="top">
+  <h1>3D Scene Animation Tool</h1>
+  <nav><a href="editor.html">Pose-Editor</a><a href="draw.html">Zeichnen</a><a href="storyboard.html" class="on">Storyboard</a></nav>
+  <span class="spacer"></span>
+  <label class="row"><input type="checkbox" id="onlyDrawn"> nur mit Zeichnung</label>
+  <a href="/api/export.zip"><button>Bilder als ZIP</button></a>
+  <button class="primary" onclick="print()">Drucken / als PDF</button>
+</header>
+<main class="sb">
+  <h1 id="title" style="font-size:20px;margin:4px 0 4px">Storyboard</h1>
+  <p class="muted" id="meta" style="margin:0 0 14px"></p>
+  <div id="list"></div>
+</main>
+<script type="module">
+import { api, VIEWS, viewUrl, esc } from './js/api.js';
+const $ = (id) => document.getElementById(id);
+let project;
+function render() {
+  const fps = project.settings.fps || 24;
+  let t = 0;
+  const only = $('onlyDrawn').checked;
+  const rows = project.packages.map((p, i) => {
+    const start = t; t += (p.frames || 12) / fps;
+    if (only && !Object.values(p.drawings || {}).some(Boolean)) return '';
+    return `<section class="sb-pkg">
+      <h2>${i + 1}. ${esc(p.name)} <span class="muted" style="font-size:13px;font-weight:400">· ${p.frames} Frames · ab ${start.toFixed(2)} s
+        · <a class="no-print" href="draw.html?pkg=${p.id}&view=all">zeichnen</a></span></h2>
+      <div class="sb-views">${VIEWS.map((v) => `<figure><a href="draw.html?pkg=${p.id}&view=${v.key}"><img src="${viewUrl(p, v.key)}" alt="${v.label}" loading="lazy"></a><figcaption>${v.label}</figcaption></figure>`).join('')}</div>
+      ${p.note ? `<div class="sb-note">${esc(p.note)}</div>` : ''}
+    </section>`;
+  }).join('');
+  $('list').innerHTML = rows || '<p class="muted">Noch keine Pakete.</p>';
+  $('meta').textContent = `${project.packages.length} Pakete · Gesamtdauer ${t.toFixed(2)} s bei ${fps} FPS`;
+}
+$('onlyDrawn').onchange = render;
+project = await api.project();
+render();
+</script>
+</body>
+</html>

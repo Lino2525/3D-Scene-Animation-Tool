@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Zeichnen – 3D Scene Animation Tool</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body class="draw">
+<header class="top">
+  <h1>3D Scene Animation Tool</h1>
+  <nav><a href="editor.html">Pose-Editor</a><a href="draw.html" class="on">Zeichnen</a><a href="storyboard.html">Storyboard</a></nav>
+  <span class="spacer"></span>
+  <span id="saveState" class="muted"></span>
+</header>
+
+<div class="draw-layout">
+  <div class="draw-tools">
+    <button id="prevPkg" title="Vorheriges Paket">◀</button>
+    <select id="pkgSelect" style="max-width:220px"></select>
+    <button id="nextPkg" title="Nächstes Paket">▶</button>
+    <span style="width:10px"></span>
+    <div class="row tabs" id="tabs"></div>
+  </div>
+
+  <div class="draw-tools" id="toolbar">
+    <button data-tool="pen" class="active">✎ Stift</button>
+    <button data-tool="line">／ Linie</button>
+    <button data-tool="arrow">➚ Pfeil</button>
+    <button data-tool="eraser">⌫ Radierer</button>
+    <span style="width:6px"></span>
+    <span id="swatches" class="row"></span>
+    <span style="width:6px"></span>
+    <label class="row">Größe <input id="size" type="range" min="1" max="30" value="5" style="width:110px"></label>
+    <span style="width:6px"></span>
+    <button id="undo" title="Rückgängig">↶</button>
+    <button id="redo" title="Wiederholen">↷</button>
+    <button id="clear" class="danger">Leeren</button>
+    <span class="spacer"></span>
+    <button id="onion" title="Vorheriges Paket durchscheinen lassen">Zwiebelhaut</button>
+    <button id="penOnly" title="Finger zeichnen nicht, sobald der Apple Pencil benutzt wurde">Nur Pencil</button>
+  </div>
+
+  <div class="stage-wrap" id="wrap">
+    <div class="stage" id="stage">
+      <img class="onion" id="onionImg" alt="" hidden>
+      <img id="renderImg" alt="">
+    </div>
+    <div class="overview" id="overview" hidden></div>
+    <p id="empty" class="muted" hidden>Noch keine Pakete. Lege im Pose-Editor am PC eine Pose als Paket an.</p>
+  </div>
+
+  <div class="note-pane">
+    <textarea id="note" rows="2" placeholder="Notiz zu diesem Paket: Was passiert hier?" style="min-height:44px"></textarea>
+  </div>
+</div>
+
+<script type="module" src="js/draw.js"></script>
+</body>
+</html>
