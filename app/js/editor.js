@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createMannequin, BONE_LABELS, HAND_PRESETS, isHandBone } from './mannequin.js';
-import { VIEWS, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
+import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
-import { makeOrthoCams, lightFor, addStudio, renderURL } from './views.js';
+import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCam, setEgoAspect, updateEgoCam, renderURL } from './views.js';
 import { buildClip, exportGLB } from './anim.js';
 import { exportSceneZip } from './sceneio.js';
 
@@ -20,14 +20,28 @@ const sync = new SceneSync(store, sceneId);
 document.querySelectorAll('[data-nav]').forEach((a) => { a.href = `${a.dataset.nav}?scene=${sceneId}`; });
 bindStatus(sync, $('syncState'));
 
+// Szene zuerst laden: der Typ (Third/First Person) bestimmt Figur und Ansichten
+try {
+  await sync.load();
+} catch (e) {
+  toast('Szene konnte nicht geladen werden: ' + e.message, 6000);
+  if (e.status === 404) setTimeout(() => { location.href = 'index.html'; }, 2000);
+  throw e;
+}
+const KIND = sceneKind(sync.scene);
+const FP = KIND !== 'tp';
+const VIEWS = viewsFor(sync.scene);
+
 // ------------------------------------------------------------------ Szene
 const scene = new THREE.Scene();
 scene.background = BG_EDIT;
-const { key: keyLight } = addStudio(scene);
+const { key: keyLight, grid } = addStudio(scene);
+const egoFloor = FP ? addEgoFloor(scene) : null;
+if (egoFloor) egoFloor.visible = false;
 
-const man = createMannequin();
+const man = createMannequin(KIND);
 scene.add(man.root);
-man.setAPose();
+man.setDefaultPose();
 
 // ------------------------------------------------------------------ Haupt-Viewport
 const vp = $('viewport');
@@ -35,10 +49,14 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 vp.prepend(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.02, 100);
-camera.position.set(1.8, 1.55, 3.3);
-const orbit = new OrbitControls(camera, renderer.domElement);
-orbit.target.set(0, 0.95, 0);
+const orbitCam = new THREE.PerspectiveCamera(38, 1, 0.02, 100);
+if (FP) orbitCam.position.set(1.1, 1.75, 1.6); else orbitCam.position.set(1.8, 1.55, 3.3);
+const orbit = new OrbitControls(orbitCam, renderer.domElement);
+orbit.target.set(0, FP ? 1.32 : 0.95, FP ? 0.3 : 0);
+// Ego-Sicht (First Person): Kamera sitzt in den Augen der Figur
+const egoMainCam = makeEgoCam();
+let egoView = false;
+let camera = orbitCam;
 orbit.enableDamping = true;
 orbit.update();
 
@@ -57,12 +75,30 @@ tc.addEventListener('objectChange', () => { man.root.updateMatrixWorld(true); up
 new ResizeObserver(() => {
   const w = vp.clientWidth, h = vp.clientHeight;
   renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  orbitCam.aspect = w / h;
+  orbitCam.updateProjectionMatrix();
+  setEgoAspect(egoMainCam, w / h);
 }).observe(vp);
 
+function setEgoView(on) {
+  egoView = on;
+  camera = on ? egoMainCam : orbitCam;
+  tc.camera = camera;
+  orbit.enabled = !on;
+  grid.visible = !on;
+  if (egoFloor) egoFloor.visible = on;
+  $('btnEgo').classList.toggle('active', on);
+  $('btnEgo').textContent = on ? '🔭 Ego-Sicht an' : '🔭 Ego-Sicht';
+}
+
 // ------------------------------------------------------------------ 4 Ansichten (live)
-const orthoCams = makeOrthoCams();
+const orthoCams = makeOrthoCams(KIND);
+const egoPreviewCam = makeEgoCam();
+// Ansichten im 2×2-Raster (Reihenfolge = VIEWS: oben links, oben rechts, unten links, unten rechts)
+const GRID_ORDER = FP ? ['front', 'ego', 'left', 'right'] : ['front', 'back', 'left', 'right'];
+document.querySelectorAll('#orthoWrap .lbl').forEach((el, i) => {
+  el.textContent = VIEWS.find((v) => v.key === GRID_ORDER[i]).label;
+});
 const orthoCanvas = $('orthoCanvas');
 const orthoRenderer = new THREE.WebGLRenderer({ canvas: orthoCanvas, antialias: true });
 orthoRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -72,17 +108,24 @@ new ResizeObserver(() => orthoRenderer.setSize(orthoCanvas.clientWidth, orthoCan
 function renderOrtho() {
   const s = orthoRenderer.getSize(new THREE.Vector2());
   const h = s.x / 2;
-  const layout = { front: [0, h], back: [h, h], left: [0, 0], right: [h, 0] };
+  const pos = [[0, h], [h, h], [0, 0], [h, 0]];
   tcHelper.visible = false;
   scene.background = BG_VIEW;
-  for (const v of VIEWS) {
-    const [x, y] = layout[v.key];
+  GRID_ORDER.forEach((key, i) => {
+    const [x, y] = pos[i];
     orthoRenderer.setViewport(x, y, h, h);
     orthoRenderer.setScissor(x, y, h, h);
-    lightFor(keyLight, orthoCams[v.key]);
-    orthoRenderer.render(scene, orthoCams[v.key]);
-  }
-  scene.background = BG_EDIT;
+    let cam = orthoCams[key];
+    const ego = key === 'ego';
+    if (ego) { cam = egoPreviewCam; updateEgoCam(cam, man); }
+    grid.visible = !ego;
+    if (egoFloor) egoFloor.visible = ego;
+    lightFor(keyLight, cam);
+    orthoRenderer.render(scene, cam);
+  });
+  grid.visible = !egoView;
+  if (egoFloor) egoFloor.visible = egoView;
+  scene.background = egoView ? BG_VIEW : BG_EDIT;
   tcHelper.visible = !!tc.object;
 }
 
@@ -164,6 +207,7 @@ cv.addEventListener('dblclick', (e) => {
   const b = pick(e);
   if (!b) return;
   const p = b.getWorldPosition(new THREE.Vector3());
+  if (egoView) return;
   const off = camera.position.clone().sub(orbit.target);
   const dist = isHandBone(b.name) ? 0.45 : Math.min(off.length(), 2.2);
   orbit.target.copy(p);
@@ -292,8 +336,8 @@ function renderStrip() {
     </div>`;
   }).join('') + '<div class="card add" id="addCard" title="Aktuelle Pose als neues Paket">+</div>';
   for (const p of pk) {
-    renderURL(p.pose, 'front', 256).then((u) => { const im = strip.querySelector(`[data-r="${p.id}"]`); if (im) im.src = u; });
-    sync.drawingURL(p.id, 'front').then((u) => {
+    renderURL(p.pose, FP ? 'ego' : 'front', 256, S()).then((u) => { const im = strip.querySelector(`[data-r="${p.id}"]`); if (im) im.src = u; });
+    sync.drawingURL(p.id, FP ? 'ego' : 'front').then((u) => {
       const im = strip.querySelector(`[data-d="${p.id}"]`);
       if (im && u) { im.src = u; im.hidden = false; }
     }).catch(() => {});
@@ -440,7 +484,7 @@ function stopPlay() {
 async function doExportGLB() {
   if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
   try {
-    const glb = await exportGLB(S().packages, S().fps || 24, S().name);
+    const glb = await exportGLB(S().packages, S().fps || 24, S().name, KIND);
     download(new Blob([glb], { type: 'model/gltf-binary' }), `${safeName(S().name)}.glb`);
     toast('GLB exportiert');
   } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
@@ -468,7 +512,11 @@ $('btnSpace').onclick = () => {
 $('btnUndo').onclick = undo;
 $('btnRedo').onclick = redo;
 $('btnResetBone').onclick = () => selected && poseAction(() => man.resetBone(selected.name));
-$('btnAPose').onclick = () => poseAction(man.setAPose);
+$('btnAPose').onclick = () => poseAction(man.setDefaultPose);
+if (FP) $('btnAPose').textContent = 'Grundpose';
+$('btnEgo').hidden = !FP;
+$('btnEgo').onclick = () => setEgoView(!egoView);
+$('kindBadge').textContent = KIND_LABEL[KIND];
 $('btnTPose').onclick = () => poseAction(man.setRestPose);
 $('btnMirror').onclick = () => poseAction(() => man.mirror('swap'));
 $('btnLtoR').onclick = () => poseAction(() => man.mirror('LtoR'));
@@ -502,6 +550,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'q') $('btnSpace').click();
   else if (k === 'escape') select(null);
   else if (k === 'n') newPkg();
+  else if (k === 'v' && FP) setEgoView(!egoView);
   else if (k === ' ' && !e.target.closest('button')) { e.preventDefault(); $('btnPlay').click(); }
 });
 window.addEventListener('beforeunload', (e) => {
@@ -512,7 +561,8 @@ window.addEventListener('beforeunload', (e) => {
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (playing && mixer) mixer.update(dt);
-  orbit.update();
+  if (egoView) updateEgoCam(egoMainCam, man); else orbit.update();
+  scene.background = egoView ? BG_VIEW : BG_EDIT;
   tcHelper.visible = !!tc.object;
   camera.updateMatrixWorld();
   lightFor(keyLight, camera);
@@ -523,13 +573,8 @@ renderer.setAnimationLoop(() => {
 buildSliders();
 updUndo();
 updateHandSliders();
-sync.load().then(() => {
-  renderAll();
-  sync.startPolling();
-}).catch((e) => {
-  toast('Szene konnte nicht geladen werden: ' + e.message, 6000);
-  if (e.status === 404) setTimeout(() => { location.href = 'index.html'; }, 2000);
-});
+renderAll();
+sync.startPolling();
 
 // für Tests/Debugging
-window.__app = { man, sync, select };
+window.__app = { man, sync, select, setEgoView };

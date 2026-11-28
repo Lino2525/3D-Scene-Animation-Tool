@@ -30,6 +30,18 @@ Arbeiten beide Geräte gleichzeitig an einer Szene, werden die Änderungen autom
 
 **Ohne GitHub ausprobieren:** In der Einrichtung „Nur auf diesem Gerät“ wählen. Dann wird im Browser gespeichert. Sichern geht über „Alles als ZIP“, und die ZIP lässt sich wieder importieren.
 
+## Third Person / First Person
+
+Beim Anlegen einer Szene wählst du die Perspektive:
+
+- **Third Person**: ganze Figur, Ansichten Vorne, Hinten, Links, Rechts (wie bisher; alle älteren Szenen sind Third Person)
+- **First Person**: nur Schultern, Ober-/Unterarme und Hände
+  - **Freihand**: beide Hände schweben vor dem Körper
+  - **Mit Waffe**: die Figur hält ein Gewehr (rechte Hand am Griff, linke am Handschutz). Die Waffe hängt an der rechten Hand und bewegt sich mit.
+  - **🔭 Ego-Sicht** (Taste V) im Editor: Du schaust aus den Augen der Figur, auch beim Abspielen der Pakete. Das Sichtfeld beträgt horizontal 90° wie in Unreal.
+  - Beim Zeichnen ersetzt **Ego** die Hinten-Ansicht: Vorne, Links, Rechts, Ego.
+  - „Grundpose“ setzt die First-Person-Haltung zurück.
+
 ## Pose-Editor
 
 | Aktion | Bedienung |

@@ -470,6 +470,8 @@ export class SceneSync extends EventTarget {
   pkg(id) { return this.scene?.packages.find((p) => p.id === id) || null; }
 }
 
-export function newScene(name) {
-  return { version: 2, name, fps: 24, defaultFrames: 12, packages: [], created: Date.now(), updated: Date.now() };
+export function newScene(name, perspective = 'tp', fpMode = 'free') {
+  const s = { version: 2, name, perspective, fps: 24, defaultFrames: 12, packages: [], created: Date.now(), updated: Date.now() };
+  if (perspective === 'fp') s.fpMode = fpMode;
+  return s;
 }

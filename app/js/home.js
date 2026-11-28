@@ -1,4 +1,4 @@
-import { $, esc, uid, toast } from './common.js';
+import { $, esc, uid, toast, sceneKind, KIND_LABEL } from './common.js';
 import { requireStore, getConfig, newScene } from './store.js';
 import { renderURL } from './views.js';
 import { importSceneZip } from './sceneio.js';
@@ -19,11 +19,12 @@ async function load() {
   $('status').textContent = scenes.length ? '' : 'Noch keine Szenen. Leg oben eine an.';
   $('scenes').innerHTML = scenes.map((s) => `
     <div class="scene-card" data-id="${s.id}">
-      <a href="editor.html?scene=${s.id}" class="thumb"><img data-thumb="${s.id}" alt=""></a>
+      <a href="editor.html?scene=${s.id}" class="thumb"><img data-thumb="${s.id}" alt="" style="object-position:center ${sceneKind(s.scene) === 'tp' ? '35%' : '80%'}"></a>
       <div class="info">
         <div class="row"><b style="flex:1">${esc(s.name)}</b>
           <button data-act="rename" title="Umbenennen">✎</button>
           <button data-act="delete" class="danger" title="Löschen">🗑</button></div>
+        <span class="kind kind-${sceneKind(s.scene)}">${KIND_LABEL[sceneKind(s.scene)]}</span>
         <span class="muted">${s.count} Pakete · ${new Date(s.updated).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</span>
         <div class="row" style="margin-top:8px">
           <a href="editor.html?scene=${s.id}"><button>Posen</button></a>
@@ -35,7 +36,7 @@ async function load() {
   for (const s of scenes) {
     const first = s.scene.packages?.find((p) => p.pose);
     const img = document.querySelector(`[data-thumb="${s.id}"]`);
-    if (first && img) renderURL(first.pose, 'front', 320).then((u) => { img.src = u; });
+    if (first && img) renderURL(first.pose, sceneKind(s.scene) === 'tp' ? 'front' : 'ego', 320, s.scene).then((u) => { img.src = u; });
   }
   document.querySelectorAll('.scene-card button[data-act]').forEach((b) => b.addEventListener('click', () => act(b)));
 }
@@ -55,19 +56,25 @@ async function act(btn) {
   load();
 }
 
-$('btnNew').onclick = async () => {
+const dlg = $('newDlg');
+const radio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+document.querySelectorAll('input[name=persp]').forEach((r) => r.addEventListener('change', () => { $('fpOpts').hidden = radio('persp') !== 'fp'; }));
+$('btnNew').onclick = () => { $('newName').value = ''; dlg.showModal(); $('newName').focus(); };
+dlg.addEventListener('close', async () => {
+  if (dlg.returnValue !== 'ok') return;
   const name = $('newName').value.trim() || `Szene ${new Date().toLocaleDateString('de-DE')}`;
+  const persp = radio('persp');
+  const fpMode = radio('fpMode');
   $('btnNew').disabled = true;
   try {
     const id = uid();
-    await store.mutate(id, () => newScene(name), [], 'Neue Szene');
+    await store.mutate(id, () => newScene(name, persp, fpMode), [], 'Neue Szene');
     location.href = `editor.html?scene=${id}`;
   } catch (e) {
     toast('Fehler: ' + e.message, 4000);
     $('btnNew').disabled = false;
   }
-};
-$('newName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnNew').click(); });
+});
 
 $('importFile').onchange = async (e) => {
   const f = e.target.files[0];

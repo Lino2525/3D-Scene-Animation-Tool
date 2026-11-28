@@ -192,3 +192,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 }
 .guide.v .gknob { left: var(--pos); top: 6px; transform: translateX(-50%); cursor: ew-resize; }
 .guide.h .gknob { top: var(--pos); left: 6px; transform: translateY(-50%); cursor: ns-resize; }
+
+/* Neue-Szene-Dialog */
+dialog.dlg { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 20px; width: min(520px, 92vw); }
+dialog.dlg::backdrop { background: #000a; }
+dialog.dlg label { color: var(--muted); }
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick label { cursor: pointer; }
+.pick input { position: absolute; opacity: 0; pointer-events: none; }
+.pick span { display: block; border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); height: 100%; }
+.pick span b { display: block; color: var(--text); margin-bottom: 2px; }
+.pick span small { color: var(--muted); font-size: 12px; }
+.pick input:checked + span { border-color: var(--accent); }
+.kind { font-size: 12px; align-self: flex-start; padding: 1px 8px; border-radius: 10px; background: var(--panel-2); color: var(--muted); }
+.kind-fp-free, .kind-fp-weapon { background: #2b3a52; color: #9cc8ff; }

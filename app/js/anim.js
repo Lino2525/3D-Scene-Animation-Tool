@@ -28,8 +28,8 @@ export function buildClip(man, packages, fps = 24, forExport = false) {
 }
 
 /** Erzeugt eine GLB-Datei (ArrayBuffer) mit Skelett + Animation */
-export async function exportGLB(packages, fps, name = 'Animation') {
-  const man = createMannequin();
+export async function exportGLB(packages, fps, name = 'Animation', kind = 'tp') {
+  const man = createMannequin(kind);
   man.setRestPose();
   const clip = buildClip(man, packages, fps, true);
   clip.name = name;
