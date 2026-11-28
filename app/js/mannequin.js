@@ -4,12 +4,37 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// Finger: linke Hand zeigt in der Ruhepose (T-Pose) nach +X, Handfläche nach unten (-Y), Daumen nach vorne (+Z)
+const FINGERS = {
+  Index: { base: [0.095, 0.002, 0.03], segs: [0.04, 0.025, 0.022], r: 0.0092 },
+  Middle: { base: [0.098, 0.002, 0.009], segs: [0.045, 0.028, 0.023], r: 0.0095 },
+  Ring: { base: [0.093, 0.002, -0.012], segs: [0.042, 0.026, 0.022], r: 0.009 },
+  Pinky: { base: [0.085, 0.0, -0.031], segs: [0.033, 0.021, 0.019], r: 0.008 },
+};
+const THUMB = { base: [0.028, -0.014, 0.028], dir: [0.76, -0.22, 0.61], segs: [0.04, 0.032, 0.028], r: 0.011 };
+export const FINGER_NAMES = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
+
+function fingerBones() {
+  const out = [];
+  for (const [f, d] of Object.entries(FINGERS)) {
+    out.push([`LeftHand${f}1`, 'LeftHand', d.base]);
+    out.push([`LeftHand${f}2`, `LeftHand${f}1`, [d.segs[0], 0, 0]]);
+    out.push([`LeftHand${f}3`, `LeftHand${f}2`, [d.segs[1], 0, 0]]);
+  }
+  const t = THUMB.dir;
+  out.push(['LeftHandThumb1', 'LeftHand', THUMB.base]);
+  out.push(['LeftHandThumb2', 'LeftHandThumb1', t.map((v) => v * THUMB.segs[0])]);
+  out.push(['LeftHandThumb3', 'LeftHandThumb2', t.map((v) => v * THUMB.segs[1])]);
+  return out;
+}
+
 // [Name, Eltern, Offset zum Elternknochen in Metern] – Figur schaut nach +Z, ihre linke Seite ist +X.
 const LEFT_BONES = [
   ['LeftShoulder', 'Spine2', [0.06, 0.11, 0]],
   ['LeftArm', 'LeftShoulder', [0.11, 0, 0]],
   ['LeftForeArm', 'LeftArm', [0.27, 0, 0]],
   ['LeftHand', 'LeftForeArm', [0.25, 0, 0]],
+  ...fingerBones(),
   ['LeftUpLeg', 'Hips', [0.09, -0.06, 0]],
   ['LeftLeg', 'LeftUpLeg', [0, -0.42, 0]],
   ['LeftFoot', 'LeftLeg', [0, -0.41, 0]],
@@ -37,7 +62,12 @@ for (const side of ['Left', 'Right']) {
     [side + 'Hand']: `Hand ${s}`, [side + 'UpLeg']: `Oberschenkel ${s}`, [side + 'Leg']: `Unterschenkel ${s}`,
     [side + 'Foot']: `Fuß ${s}`, [side + 'ToeBase']: `Zehen ${s}`,
   });
+  const fn = { Thumb: 'Daumen', Index: 'Zeigefinger', Middle: 'Mittelfinger', Ring: 'Ringfinger', Pinky: 'Kleiner Finger' };
+  for (const f of FINGER_NAMES) for (let i = 1; i <= 3; i++) BONE_LABELS[`${side}Hand${f}${i}`] = `${fn[f]} ${i} ${s}`;
 }
+
+export const isHandBone = (name) => /^(Left|Right)Hand/.test(name);
+export const sideOf = (name) => (name.startsWith('Left') ? 'Left' : name.startsWith('Right') ? 'Right' : null);
 
 export const BASE_COLOR = new THREE.Color(0xd6d6d6);
 const _v = new THREE.Vector3();
@@ -74,13 +104,15 @@ export function createMannequin() {
     parts.push(geo);
   };
   const P = (name, dx = 0, dy = 0, dz = 0) => world[name].clone().add(_v.set(dx, dy, dz));
-  const ellipsoid = (bone, c, sx, sy, sz) =>
-    add(new THREE.SphereGeometry(1, 24, 16).scale(sx, sy, sz).translate(c.x, c.y, c.z), bone);
+  const ellipsoid = (bone, c, sx, sy, sz) => {
+    const small = Math.max(sx, sy, sz) < 0.02;
+    add(new THREE.SphereGeometry(1, small ? 10 : 24, small ? 8 : 16).scale(sx, sy, sz).translate(c.x, c.y, c.z), bone);
+  };
   const sphere = (bone, c, r) => ellipsoid(bone, c, r, r, r);
   const limb = (bone, a, b, ra, rb) => {
     const dir = b.clone().sub(a);
     const len = dir.length();
-    const g = new THREE.CylinderGeometry(rb, ra, len, 18, 1, true); // +Y-Ende = b
+    const g = new THREE.CylinderGeometry(rb, ra, len, ra < 0.02 ? 10 : 18, 1, true); // +Y-Ende = b
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
     const m = a.clone().add(b).multiplyScalar(0.5);
     add(g.translate(m.x, m.y, m.z), bone);
@@ -107,8 +139,30 @@ export function createMannequin() {
     sphere(B('ForeArm'), P(B('ForeArm')), 0.042);
     limb(B('ForeArm'), P(B('ForeArm')), P(B('Hand')), 0.04, 0.03);
     sphere(B('Hand'), P(B('Hand')), 0.031);
-    ellipsoid(B('Hand'), P(B('Hand'), 0.085 * s, 0, 0), 0.08, 0.026, 0.045);
-    limb(B('Hand'), P(B('Hand'), 0.03 * s, 0, 0.035), P(B('Hand'), 0.075 * s, -0.005, 0.07), 0.014, 0.012);
+    ellipsoid(B('Hand'), P(B('Hand'), 0.052 * s, 0.001, -0.001), 0.056, 0.022, 0.05);
+    // Finger
+    for (const [f, d] of Object.entries(FINGERS)) {
+      const j = [1, 2, 3].map((i) => P(B(`Hand${f}${i}`)));
+      const tip = j[2].clone().add(_v.set(d.segs[2] * s, 0, 0));
+      for (let i = 0; i < 3; i++) {
+        const rr = d.r * (1 - i * 0.1);
+        sphere(B(`Hand${f}${i + 1}`), j[i], rr * 1.05);
+        limb(B(`Hand${f}${i + 1}`), j[i], i < 2 ? j[i + 1] : tip, rr, rr * 0.92);
+      }
+      sphere(B(`Hand${f}3`), tip, d.r * 0.75);
+    }
+    {
+      const j = [1, 2, 3].map((i) => P(B(`HandThumb${i}`)));
+      const dir = new THREE.Vector3(THUMB.dir[0] * s, THUMB.dir[1], THUMB.dir[2]);
+      const tip = j[2].clone().addScaledVector(dir, THUMB.segs[2]);
+      limb(B('HandThumb1'), P(B('Hand'), 0.012 * s, -0.004, 0.012), j[0], 0.016, THUMB.r * 1.1);
+      for (let i = 0; i < 3; i++) {
+        const rr = THUMB.r * (1 - i * 0.08);
+        sphere(B(`HandThumb${i + 1}`), j[i], rr * 1.05);
+        limb(B(`HandThumb${i + 1}`), j[i], i < 2 ? j[i + 1] : tip, rr, rr * 0.92);
+      }
+      sphere(B('HandThumb3'), tip, THUMB.r * 0.78);
+    }
     // Bein
     sphere(B('UpLeg'), P(B('UpLeg')), 0.078);
     limb(B('UpLeg'), P(B('UpLeg')), P(B('Leg')), 0.076, 0.052);
@@ -188,6 +242,8 @@ export function createMannequin() {
       bones.RightArm.rotation.set(0, 0, THREE.MathUtils.degToRad(55));
       bones.LeftForeArm.rotation.set(0, THREE.MathUtils.degToRad(-10), 0);
       bones.RightForeArm.rotation.set(0, THREE.MathUtils.degToRad(10), 0);
+      api.applyHandPreset('Left', 'relaxed');
+      api.applyHandPreset('Right', 'relaxed');
       root.updateMatrixWorld(true);
     },
 
@@ -213,12 +269,71 @@ export function createMannequin() {
       api.setPose(next);
     },
 
+    /** Hand-Vorlage anwenden. side: 'Left' | 'Right' */
+    applyHandPreset(side, key) {
+      const pr = HAND_PRESETS[key];
+      if (pr) setHand(side, pr.curl, pr.spread || [0, 0, 0, 0, 0]);
+    },
+
+    /** Hand stufenlos schließen, f = 0 (offen) … 1 (Faust) */
+    setHandCurl(side, f) {
+      setHand(side, [f * 0.9, f, f, f, f], [0, 0, 0, 0, 0]);
+    },
+
+    /** ungefährer Schließ-Grad einer Hand (für den Regler) */
+    getHandCurl(side) {
+      const q = bones[`${side}HandMiddle1`].quaternion;
+      return Math.min(1, Math.max(0, (2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI) / CURL[0]));
+    },
+
     /** Ruhe-Positionen (für Export) */
     rest,
   };
+  function setHand(side, curl, spread) {
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    const set = (name, q) => {
+      const b = bones[`${side}Hand${name}`];
+      b.quaternion.copy(q);
+      if (side === 'Right') { b.quaternion.y *= -1; b.quaternion.z *= -1; }
+    };
+    FINGER_NAMES.forEach((f, k) => {
+      if (f === 'Thumb') {
+        for (let i = 0; i < 3; i++) {
+          qa.setFromAxisAngle(THUMB_AXIS, THREE.MathUtils.degToRad(curl[0] * THUMB_CURL[i]));
+          if (i === 0) qa.premultiply(qb.setFromAxisAngle(Y, THREE.MathUtils.degToRad(curl[0] * 50)));
+          set(`Thumb${i + 1}`, qa);
+        }
+        return;
+      }
+      for (let i = 0; i < 3; i++) {
+        qa.setFromAxisAngle(Z, -THREE.MathUtils.degToRad(curl[k] * CURL[i]));
+        if (i === 0) qa.premultiply(qb.setFromAxisAngle(Y, THREE.MathUtils.degToRad(spread[k])));
+        set(`${f}${i + 1}`, qa);
+      }
+    });
+    root.updateMatrixWorld(true);
+  }
+
   api.setHighlights();
   return api;
 }
+
+const Y = new THREE.Vector3(0, 1, 0);
+const Z = new THREE.Vector3(0, 0, 1);
+const CURL = [80, 95, 60];
+const THUMB_CURL = [22, 40, 45];
+const THUMB_AXIS = new THREE.Vector3(THUMB.dir[2], 0, -THUMB.dir[0]).normalize();
+
+// Reihenfolge: Daumen, Zeige-, Mittel-, Ring-, kleiner Finger. curl 0..1, spread in Grad
+export const HAND_PRESETS = {
+  open: { label: 'Offen', curl: [0, 0, 0, 0, 0], spread: [0, -6, 0, 5, 10] },
+  relaxed: { label: 'Entspannt', curl: [0.15, 0.18, 0.24, 0.3, 0.36], spread: [0, -3, 0, 3, 6] },
+  grip: { label: 'Greifen', curl: [0.45, 0.5, 0.55, 0.6, 0.65] },
+  fist: { label: 'Faust', curl: [0.9, 1, 1, 1, 1] },
+  point: { label: 'Zeigen', curl: [0.8, 0, 1, 1, 1] },
+  thumbsUp: { label: 'Daumen hoch', curl: [0, 1, 1, 1, 1] },
+  peace: { label: 'Peace', curl: [0.85, 0, 0, 1, 1], spread: [0, -10, 10, 0, 0] },
+};
 
 const r4 = (x) => Math.round(x * 1e4) / 1e4;
 const r6 = (x) => Math.round(x * 1e6) / 1e6;

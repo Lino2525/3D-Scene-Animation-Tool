@@ -3,20 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>3D Scene Animation Tool</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Szenen – 3D Scene Animation Tool</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
 </head>
 <body>
-<main class="home">
+<header class="top">
   <h1>3D Scene Animation Tool</h1>
-  <p class="muted">Am PC posen, Pakete mit 4 Ansichten speichern, auf dem iPad drüberzeichnen und als Storyboard oder Animation (GLB) für Blender und Unreal exportieren.</p>
-  <div class="cards">
-    <a class="big" href="editor.html"><b>① Pose-Editor</b><span class="muted">Am PC: Figur posen und als Paket speichern.</span></a>
-    <a class="big" href="draw.html"><b>② Zeichnen</b><span class="muted">Am iPad: mit dem Pencil über die 4 Ansichten zeichnen.</span></a>
-    <a class="big" href="storyboard.html"><b>③ Storyboard</b><span class="muted">Alle Pakete in Reihenfolge, als PDF drucken oder als ZIP laden.</span></a>
+  <span class="spacer"></span>
+  <span id="where" class="muted"></span>
+  <a href="setup.html"><button>Einrichtung</button></a>
+</header>
+<main class="home" style="max-width:1100px;margin-top:20px">
+  <div class="row" style="justify-content:space-between">
+    <h2 style="margin:0">Szenen</h2>
+    <div class="row">
+      <input id="newName" placeholder="Name der neuen Szene" style="width:240px">
+      <button class="primary" id="btnNew">+ Neue Szene</button>
+      <label class="btnlike"><input type="file" id="importFile" accept=".zip,application/zip" hidden>ZIP importieren</label>
+    </div>
   </div>
+  <p id="status" class="muted"></p>
+  <div id="scenes" class="scene-grid"></div>
   <p class="muted" style="margin-top:28px;font-size:13px">Tipp fürs iPad: Seite in Safari öffnen → Teilen → „Zum Home-Bildschirm“. Dann startet das Tool wie eine App im Vollbild.</p>
 </main>
+<script type="module" src="js/home.js"></script>
 </body>
 </html>

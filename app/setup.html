@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Einrichtung – 3D Scene Animation Tool</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main class="home" style="max-width:720px">
+  <p><a href="index.html">← Szenen</a></p>
+  <h1>Speicherort einrichten</h1>
+  <p class="muted">Wo sollen deine Szenen und Zeichnungen gespeichert werden? Die Einstellung gilt pro Gerät und Browser. PC und iPad richtest du also je einmal ein.</p>
+
+  <section class="panel">
+    <label class="choice"><input type="radio" name="mode" value="github" checked>
+      <b>GitHub (empfohlen)</b><br><span class="muted">Ein privates Repo als Speicher. PC und iPad sehen dieselben Daten, jede Änderung ist ein Commit, so ist alles versioniert und gesichert.</span></label>
+    <div id="ghFields" class="fields">
+      <div class="row"><label style="flex:1">GitHub-Nutzername<br><input id="owner" placeholder="Lino2525" autocomplete="off" autocapitalize="off" style="width:100%"></label>
+        <label style="flex:1">Daten-Repo<br><input id="repo" placeholder="3D-Scene-Animation-Data" autocomplete="off" autocapitalize="off" style="width:100%"></label></div>
+      <label>Zugriffs-Token<br><input id="token" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" style="width:100%"></label>
+      <details>
+        <summary>So bekommst du Repo und Token (einmalig, ca. 3 Minuten)</summary>
+        <ol>
+          <li>Auf GitHub ein <b>neues privates Repo</b> anlegen, z. B. <code>3D-Scene-Animation-Data</code>, und dabei <b>„Add a README file“</b> anhaken.</li>
+          <li>Profilbild → <b>Settings</b> → ganz unten <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Fine-grained tokens</b> → <b>Generate new token</b>.</li>
+          <li>Name z. B. „Animation Tool“, Ablaufdatum nach Wunsch (z. B. 1 Jahr).</li>
+          <li><b>Repository access</b>: „Only select repositories“ → nur das Daten-Repo auswählen.</li>
+          <li><b>Permissions → Repository permissions → Contents</b>: „Read and write“.</li>
+          <li>Token erzeugen, kopieren und hier einfügen. Auf dem iPad genauso (oder denselben Token verwenden).</li>
+        </ol>
+        <p class="muted">Der Token bleibt nur in diesem Browser gespeichert und wird ausschließlich an api.github.com geschickt. Weil er nur Zugriff auf das eine Daten-Repo hat, kann er sonst nichts anrichten.</p>
+      </details>
+    </div>
+    <hr>
+    <label class="choice"><input type="radio" name="mode" value="local">
+      <b>Nur auf diesem Gerät</b><br><span class="muted">Speichert im Browser. Gut zum Ausprobieren, aber PC und iPad sehen sich dann nicht. Sichern geht über „Alles als ZIP“.</span></label>
+  </section>
+
+  <div class="row" style="margin-top:14px">
+    <button class="primary" id="save">Verbinden &amp; speichern</button>
+    <button id="disconnect" class="danger">Verbindung trennen</button>
+    <span id="msg" class="muted"></span>
+  </div>
+</main>
+<script type="module" src="js/setup.js"></script>
+</body>
+</html>

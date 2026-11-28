@@ -15,9 +15,11 @@
 </head>
 <body>
 <header class="top">
-  <h1>3D Scene Animation Tool</h1>
-  <nav><a href="editor.html" class="on">Pose-Editor</a><a href="draw.html">Zeichnen</a><a href="storyboard.html">Storyboard</a></nav>
+  <a href="index.html" class="back" title="Alle Szenen">←</a>
+  <h1 id="sceneName" class="scene-title" title="Klicken zum Umbenennen">…</h1>
+  <nav><a data-nav="editor.html" class="on">Pose-Editor</a><a data-nav="draw.html">Zeichnen</a><a data-nav="storyboard.html">Storyboard</a></nav>
   <span class="spacer"></span>
+  <span id="syncState" class="sync"></span>
   <button id="btnUndo" title="Rückgängig (Strg+Z)">↶</button>
   <button id="btnRedo" title="Wiederholen (Strg+Y)">↷</button>
 </header>
@@ -53,6 +55,13 @@
       </div>
     </section>
 
+    <section id="handPanel">
+      <h3>Hände</h3>
+      <div class="hand-row" data-side="Left"><b>L</b><select></select><input type="range" min="0" max="100" value="0" title="Hand schließen"></div>
+      <div class="hand-row" data-side="Right"><b>R</b><select></select><input type="range" min="0" max="100" value="0" title="Hand schließen"></div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Vorlage wählen oder Regler = Hand schließen. Einzelne Fingerglieder kannst du direkt anklicken (ranzoomen hilft).</p>
+    </section>
+
     <section>
       <h3>Pose</h3>
       <div class="row">
@@ -86,8 +95,8 @@
       </div>
       <div class="row">
         <button id="btnGLB" title="Animation mit Skelett für Blender / Unreal">GLB exportieren</button>
-        <a href="/api/export.zip"><button>Bilder als ZIP</button></a>
-        <a href="storyboard.html"><button>Storyboard / PDF</button></a>
+        <button id="btnZip" title="Alle Bilder, Zeichnungen, GLB und Backup der Szene">Alles als ZIP</button>
+        <a data-nav="storyboard.html"><button>Storyboard / PDF</button></a>
       </div>
     </section>
   </aside>

@@ -8,13 +8,17 @@
 <title>Zeichnen – 3D Scene Animation Tool</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
 </head>
 <body class="draw">
 <header class="top">
-  <h1>3D Scene Animation Tool</h1>
-  <nav><a href="editor.html">Pose-Editor</a><a href="draw.html" class="on">Zeichnen</a><a href="storyboard.html">Storyboard</a></nav>
+  <a href="index.html" class="back" title="Alle Szenen">←</a>
+  <h1 id="sceneName" class="scene-title">…</h1>
+  <nav><a data-nav="editor.html">Pose-Editor</a><a data-nav="draw.html" class="on">Zeichnen</a><a data-nav="storyboard.html">Storyboard</a></nav>
   <span class="spacer"></span>
-  <span id="saveState" class="muted"></span>
+  <span id="saveState" class="sync"></span>
 </header>
 
 <div class="draw-layout">
@@ -48,9 +52,10 @@
     <div class="stage" id="stage">
       <img class="onion" id="onionImg" alt="" hidden>
       <img id="renderImg" alt="">
+      <div class="loading" id="stageLoading" hidden>Lädt …</div>
     </div>
     <div class="overview" id="overview" hidden></div>
-    <p id="empty" class="muted" hidden>Noch keine Pakete. Lege im Pose-Editor am PC eine Pose als Paket an.</p>
+    <p id="empty" class="muted" hidden>Noch keine Pakete in dieser Szene. Lege im Pose-Editor eine Pose als Paket an.</p>
   </div>
 
   <div class="note-pane">

@@ -6,14 +6,18 @@
 <title>Storyboard – 3D Scene Animation Tool</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:,">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
 </head>
 <body>
 <header class="top">
-  <h1>3D Scene Animation Tool</h1>
-  <nav><a href="editor.html">Pose-Editor</a><a href="draw.html">Zeichnen</a><a href="storyboard.html" class="on">Storyboard</a></nav>
+  <a href="index.html" class="back" title="Alle Szenen">←</a>
+  <h1 id="sceneName" class="scene-title">…</h1>
+  <nav><a data-nav="editor.html">Pose-Editor</a><a data-nav="draw.html">Zeichnen</a><a data-nav="storyboard.html" class="on">Storyboard</a></nav>
   <span class="spacer"></span>
   <label class="row"><input type="checkbox" id="onlyDrawn"> nur mit Zeichnung</label>
-  <a href="/api/export.zip"><button>Bilder als ZIP</button></a>
+  <button id="btnZip">Alles als ZIP</button>
   <button class="primary" onclick="print()">Drucken / als PDF</button>
 </header>
 <main class="sb">
@@ -22,29 +26,55 @@
   <div id="list"></div>
 </main>
 <script type="module">
-import { api, VIEWS, viewUrl, esc } from './js/api.js';
-const $ = (id) => document.getElementById(id);
-let project;
+import { VIEWS, $, esc, param, download, safeName, toast } from './js/common.js';
+import { requireStore, SceneSync } from './js/store.js';
+import { renderURL } from './js/views.js';
+import { exportSceneZip } from './js/sceneio.js';
+
+const sceneId = param('scene');
+if (!sceneId) location.href = 'index.html';
+const sync = new SceneSync(requireStore(), sceneId);
+document.querySelectorAll('[data-nav]').forEach((a) => { a.href = `${a.dataset.nav}?scene=${sceneId}`; });
+
 function render() {
-  const fps = project.settings.fps || 24;
+  const s = sync.scene;
+  const fps = s.fps || 24;
+  $('sceneName').textContent = s.name;
+  $('title').textContent = `Storyboard: ${s.name}`;
+  document.title = `${s.name} – Storyboard`;
   let t = 0;
   const only = $('onlyDrawn').checked;
-  const rows = project.packages.map((p, i) => {
+  const rows = s.packages.map((p, i) => {
     const start = t; t += (p.frames || 12) / fps;
-    if (only && !Object.values(p.drawings || {}).some(Boolean)) return '';
+    if (only && !VIEWS.some((v) => sync.hasDrawing(p.id, v.key))) return '';
     return `<section class="sb-pkg">
       <h2>${i + 1}. ${esc(p.name)} <span class="muted" style="font-size:13px;font-weight:400">· ${p.frames} Frames · ab ${start.toFixed(2)} s
-        · <a class="no-print" href="draw.html?pkg=${p.id}&view=all">zeichnen</a></span></h2>
-      <div class="sb-views">${VIEWS.map((v) => `<figure><a href="draw.html?pkg=${p.id}&view=${v.key}"><img src="${viewUrl(p, v.key)}" alt="${v.label}" loading="lazy"></a><figcaption>${v.label}</figcaption></figure>`).join('')}</div>
+        · <a class="no-print" href="draw.html?scene=${sceneId}&pkg=${p.id}&view=all">zeichnen</a></span></h2>
+      <div class="sb-views">${VIEWS.map((v) => `<figure><a class="stack" href="draw.html?scene=${sceneId}&pkg=${p.id}&view=${v.key}"><img data-r="${p.id}_${v.key}" alt="${v.label}"><img data-d="${p.id}_${v.key}" alt="" hidden></a><figcaption>${v.label}</figcaption></figure>`).join('')}</div>
       ${p.note ? `<div class="sb-note">${esc(p.note)}</div>` : ''}
     </section>`;
   }).join('');
   $('list').innerHTML = rows || '<p class="muted">Noch keine Pakete.</p>';
-  $('meta').textContent = `${project.packages.length} Pakete · Gesamtdauer ${t.toFixed(2)} s bei ${fps} FPS`;
+  $('meta').textContent = `${s.packages.length} Pakete · Gesamtdauer ${t.toFixed(2)} s bei ${fps} FPS`;
+  for (const p of s.packages) for (const v of VIEWS) {
+    const k = `${p.id}_${v.key}`;
+    const r = document.querySelector(`[data-r="${k}"]`);
+    if (!r) continue;
+    renderURL(p.pose, v.key, 512).then((u) => { r.src = u; });
+    sync.drawingURL(p.id, v.key).then((u) => { const d = document.querySelector(`[data-d="${k}"]`); if (u && d) { d.src = u; d.hidden = false; } }).catch(() => {});
+  }
 }
 $('onlyDrawn').onchange = render;
-project = await api.project();
-render();
+$('btnZip').onclick = async () => {
+  const b = $('btnZip');
+  b.disabled = true;
+  try { download(await exportSceneZip(sync, (t) => { b.textContent = t + ' …'; }), `${safeName(sync.scene.name)}.zip`); }
+  catch (e) { toast('Fehler: ' + e.message, 4000); }
+  b.textContent = 'Alles als ZIP';
+  b.disabled = false;
+};
+sync.addEventListener('change', (e) => { if (e.detail.remote) render(); });
+sync.load().then(() => { render(); sync.startPolling(); }).catch((e) => toast('Fehler: ' + e.message, 5000));
 </script>
 </body>
 </html>
