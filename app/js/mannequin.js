@@ -73,7 +73,12 @@ export const BASE_COLOR = new THREE.Color(0xd6d6d6);
 const _v = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
-export function createMannequin() {
+/**
+ * kind: 'tp' (ganze Figur), 'fp-free' (First Person, nur Arme), 'fp-weapon' (First Person mit Waffe)
+ * Das Skelett ist immer komplett (gleiche Knochen = gleicher Export), nur die sichtbaren Teile unterscheiden sich.
+ */
+export function createMannequin(kind = 'tp') {
+  const armsOnly = kind.startsWith('fp');
   // --- Skelett
   const bones = {};
   const world = {}; // Bind-Positionen in Weltkoordinaten
@@ -119,6 +124,7 @@ export function createMannequin() {
   };
 
   // Rumpf
+  if (!armsOnly) {
   ellipsoid('Hips', P('Hips', 0, 0.0, 0), 0.155, 0.11, 0.105);
   ellipsoid('Spine', P('Spine', 0, 0.06, 0.0), 0.13, 0.1, 0.09);
   ellipsoid('Spine1', P('Spine1', 0, 0.05, 0.005), 0.145, 0.1, 0.098);
@@ -128,6 +134,7 @@ export function createMannequin() {
   ellipsoid('Head', P('Head', 0, 0.095, 0.0), 0.088, 0.112, 0.1);
   ellipsoid('Head', P('Head', 0, 0.035, 0.035), 0.068, 0.06, 0.068);
   ellipsoid('Head', P('Head', 0, 0.085, 0.098), 0.014, 0.022, 0.016);
+  }
 
   for (const side of ['Left', 'Right']) {
     const s = side === 'Left' ? 1 : -1;
@@ -164,6 +171,7 @@ export function createMannequin() {
       sphere(B('HandThumb3'), tip, THUMB.r * 0.78);
     }
     // Bein
+    if (armsOnly) continue;
     sphere(B('UpLeg'), P(B('UpLeg')), 0.078);
     limb(B('UpLeg'), P(B('UpLeg')), P(B('Leg')), 0.076, 0.052);
     sphere(B('Leg'), P(B('Leg')), 0.052);
@@ -197,7 +205,21 @@ export function createMannequin() {
   const skinIdx = geometry.attributes.skinIndex;
 
   const api = {
-    root, mesh, bones, boneList, skeleton,
+    root, mesh, bones, boneList, skeleton, kind,
+    weapon: null,
+
+    /** Standard-Pose je nach Szenentyp */
+    setDefaultPose() {
+      if (kind === 'tp') api.setAPose(); else fpPose(kind === 'fp-weapon');
+    },
+
+    /** Augenposition + Blickrichtung für die Ego-Sicht (schreibt in pos/quat) */
+    getEye(pos, quat) {
+      const head = bones.Head;
+      head.updateWorldMatrix(true, false);
+      pos.copy(EYE_OFFSET).applyMatrix4(head.matrixWorld);
+      head.getWorldQuaternion(quat).multiply(LOOK_FIX);
+    },
 
     /** Knochen unter einem Raycast-Treffer */
     boneFromHit(hit) {
@@ -314,8 +336,111 @@ export function createMannequin() {
     root.updateMatrixWorld(true);
   }
 
+  // ---------------------------------------------------------------- First Person
+  const V3 = THREE.Vector3;
+  const _m = new THREE.Matrix4(), _qw = new THREE.Quaternion(), _qp = new THREE.Quaternion();
+  /** Knochen so drehen, dass seine lokale X-Achse in Weltrichtung x zeigt (Y möglichst nach yHint) */
+  function setWorldBasis(bone, x, yHint) {
+    const X = x.clone().normalize();
+    const Z = new V3().crossVectors(X, yHint).normalize();
+    const Y = new V3().crossVectors(Z, X);
+    _qw.setFromRotationMatrix(_m.makeBasis(X, Y, Z));
+    bone.parent.getWorldQuaternion(_qp);
+    bone.quaternion.copy(_qp.invert().multiply(_qw));
+    bone.updateMatrixWorld(true);
+  }
+  /** Einfache 2-Knochen-IK: Handgelenk an target, Ellbogen Richtung pole, Hand nach fingerDir/palm */
+  function solveArm(side, target, pole, fingerDir, palm) {
+    const s = side === 'Left' ? 1 : -1;
+    const arm = bones[side + 'Arm'], fore = bones[side + 'ForeArm'], hand = bones[side + 'Hand'];
+    root.updateMatrixWorld(true);
+    const S = arm.getWorldPosition(new V3());
+    const a = fore.position.length(), b = hand.position.length();
+    const toT = target.clone().sub(S);
+    const d = Math.min(toT.length(), a + b - 1e-4);
+    const dir = toT.normalize();
+    const along = (a * a - b * b + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, a * a - along * along));
+    const perp = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
+    const E = S.clone().addScaledVector(dir, along).addScaledVector(perp, h);
+    const T = S.clone().addScaledVector(dir, d);
+    const up = perp.clone().negate();
+    setWorldBasis(arm, E.clone().sub(S).multiplyScalar(s), up);
+    setWorldBasis(fore, T.clone().sub(E).multiplyScalar(s), up);
+    setWorldBasis(hand, fingerDir.clone().multiplyScalar(s), palm.clone().negate());
+  }
+  const n = (x, y, z) => new V3(x, y, z).normalize();
+  // Waffe in der Grundpose: Griff-Position + leichte Drehung zur Bildmitte
+  const WEAPON_POS = new V3(-0.18, 1.45, 0.36);
+  const WEAPON_ROT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0.16, 0));
+  const W = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);        // Richtung im Waffen-Raum → Welt
+  const WP = (x, y, z) => W(x, y, z).add(WEAPON_POS);                        // Punkt im Waffen-Raum → Welt
+  function fpPose(withWeapon) {
+    api.setRestPose();
+    // Schultern leicht nach vorne ziehen (typische First-Person-Haltung)
+    bones.LeftShoulder.rotation.set(0, THREE.MathUtils.degToRad(-25), 0);
+    bones.RightShoulder.rotation.set(0, THREE.MathUtils.degToRad(25), 0);
+    root.updateMatrixWorld(true);
+    if (withWeapon) {
+      // rechte Hand umgreift den Pistolengriff, linke Hand stützt am Handschutz
+      solveArm('Right', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), W(0.45, 0.2, 0.87), W(1, 0, -0.25));
+      solveArm('Left', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), W(-0.2, 0.1, 1), W(-0.1, 1, 0));
+      setHand('Right', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
+      setHand('Left', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
+    } else {
+      solveArm('Left', new V3(0.18, 1.5, 0.45), n(0.6, -1, -0.2), n(-0.25, 0.08, 1), n(-1, -0.25, 0));
+      solveArm('Right', new V3(-0.18, 1.5, 0.45), n(-0.6, -1, -0.2), n(0.25, 0.08, 1), n(1, -0.25, 0));
+      api.applyHandPreset('Left', 'relaxed');
+      api.applyHandPreset('Right', 'relaxed');
+    }
+    root.updateMatrixWorld(true);
+  }
+
+  if (kind === 'fp-weapon') {
+    // Waffe in der Grundpose platzieren und fest an die rechte Hand hängen
+    fpPose(true);
+    const w = createWeapon();
+    const hand = bones.RightHand;
+    const world = new THREE.Matrix4().compose(WEAPON_POS, WEAPON_ROT, new V3(1, 1, 1));
+    hand.matrixWorld.clone().invert().multiply(world).decompose(w.position, w.quaternion, w.scale);
+    hand.add(w);
+    api.weapon = w;
+  }
+
   api.setHighlights();
   return api;
+}
+
+const EYE_OFFSET = new THREE.Vector3(0, 0.1, 0.09);
+const LOOK_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); // Kamera schaut -Z, Kopf +Z
+
+/** Schlichtes Gewehr (Ursprung = Griff, +Z = Lauf nach vorne, +Y = oben) */
+function createWeapon() {
+  const g = new THREE.Group();
+  g.name = 'Waffe';
+  const light = new THREE.MeshStandardMaterial({ color: 0xe6e6e8, roughness: 0.5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.6 });
+  const box = (w, h, l, x, y, z, mat = light, rx = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
+    m.position.set(x, y, z);
+    m.rotation.x = rx;
+    g.add(m);
+    return m;
+  };
+  box(0.05, 0.075, 0.34, 0, 0.065, 0.06);                    // Gehäuse
+  box(0.056, 0.062, 0.24, 0, 0.068, 0.33);                   // Handschutz
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 12), dark);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.075, 0.54);
+  g.add(barrel);
+  box(0.04, 0.085, 0.2, 0, 0.045, -0.2);                     // Schaft
+  box(0.045, 0.1, 0.02, 0, 0.04, -0.305, dark);              // Schaftkappe
+  box(0.03, 0.11, 0.05, 0, -0.035, 0.14, dark, 0.15);        // Magazin
+  box(0.032, 0.1, 0.042, 0, -0.03, 0, dark, -0.3);           // Pistolengriff
+  box(0.012, 0.03, 0.012, 0, 0.115, 0.42, dark);             // Korn
+  box(0.03, 0.022, 0.05, 0, 0.113, -0.03, dark);             // Kimme
+  box(0.016, 0.03, 0.06, 0, 0.0, 0.035, dark);               // Abzugsbügel
+  return g;
 }
 
 const Y = new THREE.Vector3(0, 1, 0);

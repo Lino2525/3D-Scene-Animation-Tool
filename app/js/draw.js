@@ -1,6 +1,8 @@
-import { VIEWS, $, toast, esc, param, bindStatus, loadImage } from './common.js';
+import { viewsFor, sceneKind, $, toast, esc, param, bindStatus, loadImage } from './common.js';
 import { requireStore, SceneSync } from './store.js';
-import { renderURL, ORTHO_H } from './views.js';
+import { renderURL, framing } from './views.js';
+
+const VW = () => viewsFor(sync.scene);
 
 const SIZE = 1024;
 const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#222222'];
@@ -249,7 +251,7 @@ function fitStage() {
 new ResizeObserver(fitStage).observe($('wrap'));
 
 function renderTabs() {
-  const tabs = [{ key: 'all', label: 'Alle 4' }, ...VIEWS];
+  const tabs = [{ key: 'all', label: 'Alle 4' }, ...VW()];
   $('tabs').innerHTML = tabs.map((t) => `<button data-view="${t.key}" class="${t.key === view ? 'active' : ''}">${t.label}</button>`).join('');
   $('tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 }
@@ -280,12 +282,12 @@ async function show() {
 
   if (view === 'all') {
     layer = null;
-    $('overview').innerHTML = VIEWS.map((v) =>
+    $('overview').innerHTML = VW().map((v) =>
       `<figure data-view="${v.key}"><img data-r="${v.key}" alt=""><img data-d="${v.key}" class="ov-draw" alt="" hidden><figcaption>${v.label}${sync.hasDrawing(p.id, v.key) ? ' ✎' : ''}</figcaption></figure>`).join('');
     $('overview').querySelectorAll('figure').forEach((f) => f.addEventListener('click', () => setView(f.dataset.view)));
     fitStage();
-    for (const v of VIEWS) {
-      renderURL(p.pose, v.key).then((u) => { if (seq === showSeq) $('overview').querySelector(`[data-r="${v.key}"]`).src = u; });
+    for (const v of VW()) {
+      renderURL(p.pose, v.key, undefined, sync.scene).then((u) => { if (seq === showSeq) $('overview').querySelector(`[data-r="${v.key}"]`).src = u; });
       sync.drawingURL(p.id, v.key).then((u) => {
         const im = $('overview').querySelector(`[data-d="${v.key}"]`);
         if (seq === showSeq && u && im) { im.src = u; im.hidden = false; }
@@ -296,7 +298,7 @@ async function show() {
 
   const L = getLayer(p, view);
   $('stageLoading').hidden = false;
-  const [renderSrc] = await Promise.all([renderURL(p.pose, view), ensureLoaded(L).catch(() => {})]);
+  const [renderSrc] = await Promise.all([renderURL(p.pose, view, undefined, sync.scene), ensureLoaded(L).catch(() => {})]);
   if (seq !== showSeq) return; // inzwischen weitergeschaltet
   $('stageLoading').hidden = true;
   if (layer && layer !== L) { layer.undo.length = 0; layer.redo.length = 0; }
@@ -305,7 +307,7 @@ async function show() {
   const prev = pkgs()[pkgIdx - 1];
   $('copyPrev').disabled = !prev;
   $('onionImg').hidden = !(onion && prev);
-  if (onion && prev) $('onionImg').src = await renderURL(prev.pose, view);
+  if (onion && prev) $('onionImg').src = await renderURL(prev.pose, view, undefined, sync.scene);
   const stage = $('stage');
   stage.querySelectorAll('canvas').forEach((c) => c !== L.canvas && c.remove());
   if (!L.canvas.parentNode) stage.appendChild(L.canvas);
@@ -365,7 +367,7 @@ async function copyFromPrev() {
     const url = await sync.drawingURL(prev.id, L.view);
     if (url) src = await loadImage(url);
   }
-  const label = VIEWS.find((v) => v.key === L.view).label;
+  const label = VW().find((v) => v.key === L.view).label;
   if (!src) return toast(`In Paket ${pkgIdx} (${label}) ist nichts gezeichnet`, 2500);
   if (!L.empty && !confirm('Hier ist schon etwas gezeichnet. Die Zeichnung aus dem vorherigen Paket wird darübergelegt. Fortfahren?')) return;
   snapshot(L);
@@ -384,7 +386,7 @@ function defaultAxis(p, v) {
   if (!axisMoved.v) {
     const [hx, , hz] = p.pose?.hips || [0, 0, 0];
     const off = { front: hx, back: -hx, left: -hz, right: hz }[v] || 0;
-    axis.v = SIZE / 2 + off * SIZE / ORTHO_H;
+    axis.v = SIZE / 2 + off * SIZE / framing(sceneKind(sync.scene)).H;
   }
 }
 function updateGuide() {

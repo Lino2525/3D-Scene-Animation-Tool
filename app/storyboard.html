@@ -26,7 +26,7 @@
   <div id="list"></div>
 </main>
 <script type="module">
-import { VIEWS, $, esc, param, download, safeName, toast } from './js/common.js';
+import { viewsFor, $, esc, param, download, safeName, toast } from './js/common.js';
 import { requireStore, SceneSync } from './js/store.js';
 import { renderURL } from './js/views.js';
 import { exportSceneZip } from './js/sceneio.js';
@@ -38,6 +38,7 @@ document.querySelectorAll('[data-nav]').forEach((a) => { a.href = `${a.dataset.n
 
 function render() {
   const s = sync.scene;
+  const VIEWS = viewsFor(s);
   const fps = s.fps || 24;
   $('sceneName').textContent = s.name;
   $('title').textContent = `Storyboard: ${s.name}`;
@@ -60,7 +61,7 @@ function render() {
     const k = `${p.id}_${v.key}`;
     const r = document.querySelector(`[data-r="${k}"]`);
     if (!r) continue;
-    renderURL(p.pose, v.key, 512).then((u) => { r.src = u; });
+    renderURL(p.pose, v.key, 512, s).then((u) => { r.src = u; });
     sync.drawingURL(p.id, v.key).then((u) => { const d = document.querySelector(`[data-d="${k}"]`); if (u && d) { d.src = u; d.hidden = false; } }).catch(() => {});
   }
 }

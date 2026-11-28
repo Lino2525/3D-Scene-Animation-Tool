@@ -6,6 +6,23 @@ export const VIEWS = [
   { key: 'right', label: 'Rechts', file: 'rechts' },
 ];
 
+export const VIEWS_FP = [
+  { key: 'front', label: 'Vorne', file: 'vorne' },
+  { key: 'left', label: 'Links', file: 'links' },
+  { key: 'right', label: 'Rechts', file: 'rechts' },
+  { key: 'ego', label: 'Ego', file: 'ego' },
+];
+export const ALL_VIEWS = [...VIEWS, VIEWS_FP[3]];
+
+/** 'tp' | 'fp-free' | 'fp-weapon' – alte Szenen ohne Angabe sind Third Person */
+export function sceneKind(scene) {
+  if (scene?.perspective !== 'fp') return 'tp';
+  return scene.fpMode === 'weapon' ? 'fp-weapon' : 'fp-free';
+}
+export const isFP = (scene) => sceneKind(scene) !== 'tp';
+export const viewsFor = (scene) => (isFP(scene) ? VIEWS_FP : VIEWS);
+export const KIND_LABEL = { tp: 'Third Person', 'fp-free': 'First Person · Freihand', 'fp-weapon': 'First Person · Waffe' };
+
 export const $ = (id) => document.getElementById(id);
 
 export function uid() {

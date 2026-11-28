@@ -1,5 +1,5 @@
 // Szene als ZIP exportieren (Backup + Bilder + GLB) und ZIPs importieren (auch alte Exporte).
-import { VIEWS, safeName, uid, loadImage } from './common.js';
+import { viewsFor, ALL_VIEWS, sceneKind, safeName, uid, loadImage } from './common.js';
 import { renderView, RENDER_SIZE } from './views.js';
 import { writeZip, readZip } from './zip.js';
 import { exportGLB } from './anim.js';
@@ -34,8 +34,8 @@ export async function exportSceneZip(sync, onProgress = () => {}) {
     onProgress(`Paket ${i + 1}/${s.packages.length}`);
     const dir = folderName(i, p);
     files.push({ name: `${dir}/notiz.txt`, data: `${p.name}\nDauer: ${p.frames} Frames\n\n${p.note || ''}\n` });
-    for (const v of VIEWS) {
-      const { blob: render } = await renderView(p.pose, v.key);
+    for (const v of viewsFor(s)) {
+      const { blob: render } = await renderView(p.pose, v.key, undefined, s);
       const drawing = await sync.drawingBlob(p.id, v.key);
       files.push({ name: `${dir}/${v.file}_render.png`, data: render });
       if (drawing) files.push({ name: `${dir}/${v.file}_zeichnung.png`, data: drawing });
@@ -43,7 +43,7 @@ export async function exportSceneZip(sync, onProgress = () => {}) {
     }
   }
   onProgress('Animation');
-  if (s.packages.length) files.push({ name: 'animation.glb', data: new Uint8Array(await exportGLB(s.packages, s.fps, s.name)) });
+  if (s.packages.length) files.push({ name: 'animation.glb', data: new Uint8Array(await exportGLB(s.packages, s.fps, s.name, sceneKind(s))) });
   onProgress('ZIP packen');
   return writeZip(files);
 }
@@ -61,18 +61,20 @@ export async function importSceneZip(store, file, nameFallback = 'Importierte Sz
   const scene = newScene(src.name || nameFallback);
   scene.fps = src.fps || src.settings?.fps || 24;
   scene.defaultFrames = src.defaultFrames || src.settings?.defaultFrames || 12;
+  if (src.perspective) scene.perspective = src.perspective;
+  if (src.fpMode) scene.fpMode = src.fpMode;
 
   // Ordner nach Nummer zuordnen: "01_Name/links_zeichnung.png"
   const folders = new Map();
   for (const name of zip.keys()) {
-    const m = name.match(/^(\d+)_[^/]*\/(vorne|hinten|links|rechts)_zeichnung\.png$/);
+    const m = name.match(/^(\d+)_[^/]*\/(vorne|hinten|links|rechts|ego)_zeichnung\.png$/);
     if (m) folders.set(`${+m[1]}:${m[2]}`, zip.get(name));
   }
   const sid = uid();
   const files = [];
   scene.packages = (src.packages || []).map((p, i) => {
     const id = uid();
-    for (const v of VIEWS) {
+    for (const v of ALL_VIEWS) {
       const data = folders.get(`${i + 1}:${v.file}`);
       if (data) files.push({ path: `scenes/${sid}/drawings/${id}_${v.key}.png`, blob: new Blob([data], { type: 'image/png' }) });
     }
