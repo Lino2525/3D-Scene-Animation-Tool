@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createMannequin, BONE_LABELS, HAND_PRESETS, isHandBone } from './mannequin.js';
+import { createMannequin, boneLabel, HAND_PRESETS, isHandBone } from './mannequin.js';
 import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
 import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCam, setEgoAspect, updateEgoCam, renderURL } from './views.js';
@@ -39,7 +39,8 @@ const { key: keyLight, grid } = addStudio(scene);
 const egoFloor = FP ? addEgoFloor(scene) : null;
 if (egoFloor) egoFloor.visible = false;
 
-const man = createMannequin(KIND);
+const man = createMannequin(KIND, sync.scene.skeleton);
+const PELVIS = man.pelvisName;
 scene.add(man.root);
 man.setDefaultPose();
 
@@ -154,23 +155,23 @@ function pick(e) {
 function select(bone) {
   selected = bone;
   if (bone) {
-    if (mode === 'translate' && bone.name !== 'Hips') setMode('rotate');
+    if (mode === 'translate' && bone.name !== PELVIS) setMode('rotate');
     tc.attach(bone);
     tc.setSize(isHandBone(bone.name) ? 0.55 : 0.8);
   } else {
     tc.detach();
   }
-  $('selName').textContent = bone ? BONE_LABELS[bone.name] || bone.name : 'Klicke auf ein Körperteil';
+  $('selName').textContent = bone ? boneLabel(bone.name) : 'Klicke auf ein Körperteil';
   refreshHighlights();
   buildSliders();
 }
 
 function setMode(m) {
   mode = m;
-  if (m === 'translate' && selected?.name !== 'Hips') {
-    selected = man.bones.Hips;
+  if (m === 'translate' && selected?.name !== PELVIS) {
+    selected = man.bones[PELVIS];
     tc.attach(selected);
-    $('selName').textContent = BONE_LABELS.Hips;
+    $('selName').textContent = boneLabel(PELVIS);
     refreshHighlights();
     buildSliders();
   }
@@ -219,7 +220,7 @@ const AXES = ['x', 'y', 'z'];
 let sliderEditing = false;
 function buildSliders() {
   const box = $('sliders');
-  $('jointName').textContent = selected ? BONE_LABELS[selected.name] || selected.name : '–';
+  $('jointName').textContent = selected ? boneLabel(selected.name) : '–';
   $('btnResetBone').disabled = !selected;
   if (!selected) { box.innerHTML = '<p class="muted" style="margin:0">Kein Gelenk gewählt.</p>'; return; }
   box.innerHTML = AXES.map((a) => `
@@ -484,7 +485,7 @@ function stopPlay() {
 async function doExportGLB() {
   if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
   try {
-    const glb = await exportGLB(S().packages, S().fps || 24, S().name, KIND);
+    const glb = await exportGLB(S().packages, S().fps || 24, S().name, KIND, S().skeleton);
     download(new Blob([glb], { type: 'model/gltf-binary' }), `${safeName(S().name)}.glb`);
     toast('GLB exportiert');
   } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
@@ -517,7 +518,26 @@ if (FP) $('btnAPose').textContent = 'Grundpose';
 $('btnEgo').hidden = !FP;
 $('btnEgo').onclick = () => setEgoView(!egoView);
 $('kindBadge').textContent = KIND_LABEL[KIND];
-$('btnTPose').onclick = () => poseAction(man.setRestPose);
+$('btnTPose').onclick = () => poseAction(man.setTPose);
+
+// Anderes Skelett als das Projekt-Skelett? → Umstellen anbieten
+store.projectSkeleton().then((proj) => {
+  const cur = S().skeleton;
+  if (!cur || proj.id === cur.id) return;
+  const b = document.createElement('div');
+  b.className = 'banner';
+  b.innerHTML = `Diese Szene nutzt „${esc(cur.name)}“, das Projekt „${esc(proj.name)}“. <button>Umstellen</button> <button title="Ausblenden">✕</button>`;
+  const [go, close] = b.querySelectorAll('button');
+  close.onclick = () => b.remove();
+  go.onclick = async () => {
+    if (!confirm(`Alle Posen dieser Szene auf „${proj.name}“ umrechnen? Die Zeichnungen bleiben, können aber leicht verrutschen, wenn die Proportionen anders sind.`)) return;
+    const { convertScene } = await import('./retarget.js');
+    sync.change((s) => (s.skeleton?.id === proj.id ? s : convertScene(s, proj)), { message: 'Skelett umgestellt' });
+    await sync.idle();
+    location.reload();
+  };
+  $('viewport').appendChild(b);
+}).catch(() => {});
 $('btnMirror').onclick = () => poseAction(() => man.mirror('swap'));
 $('btnLtoR').onclick = () => poseAction(() => man.mirror('LtoR'));
 $('btnRtoL').onclick = () => poseAction(() => man.mirror('RtoL'));

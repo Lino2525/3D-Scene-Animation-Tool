@@ -13,7 +13,7 @@ export function buildClip(man, packages, fps = 24, forExport = false) {
     const vals = [];
     let prev = null;
     for (const p of pk) {
-      const q = (p.pose.bones?.[b.name] || [0, 0, 0, 1]).slice();
+      const q = (p.pose.bones?.[b.name] || man.rest[b.name].q.toArray()).slice();
       // kürzesten Weg erzwingen, damit Blender/Unreal nicht „falsch herum“ drehen
       if (prev && prev[0] * q[0] + prev[1] * q[1] + prev[2] * q[2] + prev[3] * q[3] < 0) q.forEach((v, k) => { q[k] = -v; });
       vals.push(...q);
@@ -21,15 +21,15 @@ export function buildClip(man, packages, fps = 24, forExport = false) {
     }
     tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, times, vals));
   }
-  const hips = [];
-  for (const p of pk) hips.push(...(p.pose.hips || man.rest.Hips.toArray()));
-  tracks.push(new THREE.VectorKeyframeTrack('Hips.position', times, hips));
+  const pel = [];
+  for (const p of pk) pel.push(...(p.pose.pelvis || man.rest[man.pelvisName].t.toArray()));
+  tracks.push(new THREE.VectorKeyframeTrack(`${man.pelvisName}.position`, times, pel));
   return new THREE.AnimationClip('Animation', forExport ? times[times.length - 1] || 0 : t, tracks);
 }
 
 /** Erzeugt eine GLB-Datei (ArrayBuffer) mit Skelett + Animation */
-export async function exportGLB(packages, fps, name = 'Animation', kind = 'tp') {
-  const man = createMannequin(kind);
+export async function exportGLB(packages, fps, name = 'Animation', kind = 'tp', def = null) {
+  const man = createMannequin(kind, def);
   man.setRestPose();
   const clip = buildClip(man, packages, fps, true);
   clip.name = name;

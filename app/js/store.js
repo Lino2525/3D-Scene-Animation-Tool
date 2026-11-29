@@ -245,6 +245,7 @@ export class LocalBackend {
 
 // ------------------------------------------------------------------ Szenen
 export const scenePath = (sid) => `scenes/${sid}/scene.json`;
+export const SKELETON_PATH = 'skeleton/active.json';
 export const drawingPath = (sid, pkgId, view) => `scenes/${sid}/drawings/${pkgId}_${view}.png`;
 const SCENE_RE = /^scenes\/([^/]+)\/scene\.json$/;
 
@@ -329,6 +330,33 @@ export class Store {
     throw new StoreError('Zu viele gleichzeitige Änderungen – bitte nochmal versuchen');
   }
 
+  // ---------------------------------------------------------------- Projekt-Skelett
+  /** Skelett für neue Szenen: aus dem Speicher (skeleton/active.json) oder das Standard-UE5-Skelett */
+  async projectSkeleton() {
+    const snap = await this.backend.snapshot();
+    const sha = snap.entries.get(SKELETON_PATH);
+    if (sha) {
+      try { return await this.readJson(sha); } catch { /* fällt auf Standard zurück */ }
+    }
+    const { defaultSkeleton } = await import('./skeleton.js');
+    return defaultSkeleton();
+  }
+
+  /** def = null → zurück zum Standard */
+  async setProjectSkeleton(def) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const snap = await this.backend.snapshot();
+      try {
+        await this.backend.commit(snap, [{ path: SKELETON_PATH, data: def ? enc.encode(JSON.stringify(def)) : null }],
+          def ? `Referenz-Skelett: ${def.name}` : 'Standard-Skelett');
+        return;
+      } catch (e) {
+        if (e instanceof Conflict) { await sleep(300); continue; }
+        throw e;
+      }
+    }
+  }
+
   async readDrawing(sha) {
     return new Blob([await this.backend.readBlob(sha)], { type: 'image/png' });
   }
@@ -367,6 +395,17 @@ export class SceneSync extends EventTarget {
   async load() {
     const r = await this.store.loadScene(this.sid);
     if (!r) throw new StoreError('Szene nicht gefunden', 404);
+    if (!r.scene.skeleton) {
+      // Szene aus der Zeit vor dem UE5-Skelett: Posen umrechnen und gleich speichern
+      const { upgradeScene } = await import('./retarget.js');
+      const def = await this.store.projectSkeleton();
+      r.scene = upgradeScene(r.scene, def);
+      if (!this.upgradeQueued) {
+        this.upgradeQueued = true;
+        this.queue.push({ fn: (s) => (s && !s.skeleton ? upgradeScene(s, def) : s), files: [], message: 'Auf UE5-Skelett umgestellt' });
+        setTimeout(() => this.flush(), 0);
+      }
+    }
     this.scene = r.scene;
     this.drawings = r.drawings;
     this.version = r.version;
@@ -470,8 +509,9 @@ export class SceneSync extends EventTarget {
   pkg(id) { return this.scene?.packages.find((p) => p.id === id) || null; }
 }
 
-export function newScene(name, perspective = 'tp', fpMode = 'free') {
-  const s = { version: 2, name, perspective, fps: 24, defaultFrames: 12, packages: [], created: Date.now(), updated: Date.now() };
+export function newScene(name, perspective = 'tp', fpMode = 'free', skeleton = null) {
+  const s = { version: 3, name, perspective, fps: 24, defaultFrames: 12, packages: [], created: Date.now(), updated: Date.now(), poseFormat: 2 };
+  if (skeleton) s.skeleton = skeleton;
   if (perspective === 'fp') s.fpMode = fpMode;
   return s;
 }

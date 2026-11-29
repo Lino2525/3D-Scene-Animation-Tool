@@ -33,7 +33,13 @@ async function load() {
         </div>
       </div>
     </div>`).join('');
+  let upgrade = null;
   for (const s of scenes) {
+    if (!s.scene.skeleton && s.scene.packages?.length) {
+      // alte Szene: für die Vorschau in UE5-Skelett umrechnen (gespeichert wird beim Öffnen)
+      upgrade ||= await import('./retarget.js');
+      s.scene = upgrade.upgradeScene(s.scene, await store.projectSkeleton());
+    }
     const first = s.scene.packages?.find((p) => p.pose);
     const img = document.querySelector(`[data-thumb="${s.id}"]`);
     if (first && img) renderURL(first.pose, sceneKind(s.scene) === 'tp' ? 'front' : 'ego', 320, s.scene).then((u) => { img.src = u; });
@@ -68,7 +74,8 @@ dlg.addEventListener('close', async () => {
   $('btnNew').disabled = true;
   try {
     const id = uid();
-    await store.mutate(id, () => newScene(name, persp, fpMode), [], 'Neue Szene');
+    const skel = await store.projectSkeleton();
+    await store.mutate(id, () => newScene(name, persp, fpMode, skel), [], 'Neue Szene');
     location.href = `editor.html?scene=${id}`;
   } catch (e) {
     toast('Fehler: ' + e.message, 4000);
@@ -91,3 +98,79 @@ $('importFile').onchange = async (e) => {
 };
 
 load();
+
+// ------------------------------------------------------------------ Skelett
+async function showSkeleton() {
+  const def = await store.projectSkeleton();
+  $('skelName').textContent = def.name;
+  $('skelInfo').textContent = def.source === 'default'
+    ? '· UE5-Knochennamen, Standard-Proportionen'
+    : `· ${def.bones.length} Knochen, aus Datei geladen`;
+  $('skelReset').hidden = def.source === 'default';
+}
+$('skelFile').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  $('status').textContent = 'Lese Skelett …';
+  try {
+    const { skeletonFromFile } = await import('./animimport.js');
+    const def = await skeletonFromFile(f);
+    if (!def.bones.some((b) => b.n === 'pelvis') || !def.bones.some((b) => b.n === 'hand_r')) {
+      if (!confirm('Das Skelett hat keine UE5-Knochennamen (pelvis, hand_r …). Trotzdem verwenden?')) { $('status').textContent = ''; return; }
+    }
+    await store.setProjectSkeleton(def);
+    $('status').textContent = `Referenz-Skelett „${def.name}“ gespeichert (${def.bones.length} Knochen). Neue Szenen und Importe nutzen es ab jetzt.`;
+    showSkeleton();
+  } catch (err) {
+    $('status').textContent = 'Skelett konnte nicht gelesen werden: ' + err.message;
+  }
+};
+$('skelReset').onclick = async () => {
+  if (!confirm('Für neue Szenen wieder das Standard-Skelett verwenden? Bestehende Szenen bleiben unverändert.')) return;
+  await store.setProjectSkeleton(null);
+  showSkeleton();
+};
+showSkeleton().catch(() => {});
+
+// ------------------------------------------------------------------ Animation importieren
+const animDlg = $('animDlg');
+const aRadio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
+document.querySelectorAll('input[name=aPersp]').forEach((r) => r.addEventListener('change', () => { $('aFpOpts').hidden = aRadio('aPersp') !== 'fp'; }));
+$('btnAnim').onclick = () => { $('animStatus').textContent = ''; $('animGo').disabled = false; animDlg.showModal(); };
+$('animGo').onclick = async () => {
+  const files = [...$('animFiles').files];
+  if (!files.length) { $('animStatus').textContent = 'Bitte mindestens eine Datei wählen.'; return; }
+  $('animGo').disabled = true;
+  const st = $('animStatus');
+  try {
+    st.textContent = 'Lade Import-Modul …';
+    const { scenesFromFile } = await import('./animimport.js');
+    const skeleton = await store.projectSkeleton();
+    const opts = {
+      skeleton, perspective: aRadio('aPersp'), fpMode: aRadio('aFpMode'),
+      step: +$('aStep').value || 6, fps: +$('aFps').value || 30,
+      onProgress: (t) => { st.textContent = t; },
+    };
+    let lastId = null, count = 0;
+    const notes = [];
+    for (const f of files) {
+      let results;
+      try { results = await scenesFromFile(f, opts); } catch (err) { notes.push(`${f.name}: ${err.message}`); continue; }
+      for (const { scene, info } of results) {
+        st.textContent = `Speichere „${scene.name}“ …`;
+        lastId = uid();
+        await store.mutate(lastId, () => scene, [], 'Animation importiert');
+        count++;
+        notes.push(`${scene.name}: ${info.packages} Pakete (${info.direct ? '1:1' : 'umgerechnet'})`);
+      }
+    }
+    st.innerHTML = `${count} Szene(n) importiert.<br>` + notes.map(esc).join('<br>');
+    $('animGo').disabled = false;
+    if (count === 1 && notes.length === 1) { animDlg.close(); location.href = `editor.html?scene=${lastId}`; return; }
+    load();
+  } catch (err) {
+    st.textContent = 'Fehler: ' + err.message;
+    $('animGo').disabled = false;
+  }
+};

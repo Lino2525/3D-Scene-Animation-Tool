@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { createMannequin } from './mannequin.js';
 import { sceneKind } from './common.js';
+import { skeletonKey } from './skeleton.js';
 
 export const RENDER_SIZE = 1024;
 export const EGO_HFOV = 90; // horizontales Sichtfeld wie in Unreal (Standard 90°)
@@ -88,20 +89,21 @@ export function addEgoFloor(scene) {
 // ------------------------------------------------------------------ Offscreen-Renderer
 let renderer = null;
 const ctxs = {};
-function ctx(kind) {
+function ctx(kind, def) {
   if (!renderer) {
     renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(1);
   }
-  if (ctxs[kind]) return ctxs[kind];
+  const ck = `${kind}|${skeletonKey(def)}`;
+  if (ctxs[ck]) return ctxs[ck];
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xffffff);
   const { key, grid } = addStudio(scene);
   const egoFloor = kind === 'tp' ? null : addEgoFloor(scene);
   if (egoFloor) egoFloor.visible = false;
-  const man = createMannequin(kind);
+  const man = createMannequin(kind, def);
   scene.add(man.root);
-  return (ctxs[kind] = { scene, key, grid, egoFloor, man, cams: makeOrthoCams(kind), ego: makeEgoCam() });
+  return (ctxs[ck] = { scene, key, grid, egoFloor, man, cams: makeOrthoCams(kind), ego: makeEgoCam() });
 }
 
 let chain = Promise.resolve();
@@ -111,7 +113,8 @@ const MAX_CACHE = 240;
 /** Rendert eine Ansicht. scene = Szenen-Objekt (für den Typ). Ergebnis: Promise<{url, blob}> (gecacht) */
 export function renderView(pose, view, size = RENDER_SIZE, scene = null) {
   const kind = sceneKind(scene);
-  const key = `${kind}|${size}|${view}|${JSON.stringify(pose)}`;
+  const def = scene?.skeleton || null;
+  const key = `${kind}|${skeletonKey(def)}|${size}|${view}|${JSON.stringify(pose)}`;
   if (cache.has(key)) {
     const v = cache.get(key);
     cache.delete(key);
@@ -119,7 +122,7 @@ export function renderView(pose, view, size = RENDER_SIZE, scene = null) {
     return v;
   }
   const p = (chain = chain.then(async () => {
-    const c = ctx(kind);
+    const c = ctx(kind, def);
     renderer.setSize(size, size, false);
     c.man.setPose(pose);
     let cam = c.cams[view];
