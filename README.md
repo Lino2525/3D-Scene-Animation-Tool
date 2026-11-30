@@ -42,6 +42,27 @@ Beim Anlegen einer Szene wählst du die Perspektive:
   - Beim Zeichnen ersetzt **Ego** die Hinten-Ansicht: Vorne, Links, Rechts, Ego.
   - „Grundpose“ setzt die First-Person-Haltung zurück.
 
+## UE5-Skelett, Lyra-Animationen importieren
+
+Die Figur nutzt das **UE5-Mannequin-Skelett** (`root`, `pelvis`, `spine_01–05`, `clavicle_l`, `upperarm_l`, …, inkl. Finger und Mittelhand).
+Ältere Szenen werden beim Öffnen automatisch auf das neue Skelett umgerechnet. Die alte Version bleibt in der Git-Historie des Daten-Repos.
+
+**Einmalig: Referenz-Skelett aus Unreal holen (für 1:1-Übernahme)**
+1. In Unreal `tools/ue_export_animations.py` öffnen und oben `OUTPUT_DIR` anpassen.
+2. *Tools → Execute Python Script…* → Skript wählen. Es exportiert `SKM_Manny` und die markierten Animationen als FBX.
+3. Im Tool auf der Startseite **„Referenz-Skelett laden“** → `_Skelett/SKM_Manny.fbx` wählen.
+   Ab jetzt nutzen neue Szenen und Importe genau dieses Skelett. Bestehende Szenen zeigen im Editor oben ein Banner **„Umstellen“**.
+
+**Animationen importieren**
+- Startseite → **„Animation importieren“** → eine oder mehrere `.fbx`/`.glb` wählen (Unreal/Lyra, Mixamo, eigene GLB-Exporte).
+- Jede Animation wird eine Szene. Alle *N* Frames entsteht ein Paket, das du bearbeiten, bezeichnen oder ergänzen kannst.
+- Passt das Skelett der Datei zum Projekt-Skelett, werden die Posen **1:1** übernommen. Sonst rechnet das Tool sie über eine gemeinsame T-Pose um (Retargeting, ähnlich dem IK Retargeter).
+- Root-Motion wird ins Becken übernommen.
+
+**Zurück nach Unreal:** „GLB exportieren“ liefert Skelett + Animation mit UE5-Knochennamen. Mit dem Referenz-Skelett entspricht die Ruhepose SKM_Manny. Sonst ordnet der IK Retargeter die Knochen dank gleicher Namen automatisch zu.
+
+> Lizenz: Lyra-/Epic-Inhalte nur privat verwenden. Exportierte FBX-Dateien nie in dieses (öffentliche) Code-Repo legen. Im Tool landen sie nur im privaten Daten-Repo.
+
 ## Pose-Editor
 
 | Aktion | Bedienung |
@@ -86,5 +107,6 @@ Die ZIP aus der ersten Version (mit lokalem Python-Server) lässt sich auf der S
 - Speicher: GitHub Git-Data-API (atomare Commits, automatische Zusammenführung) oder IndexedDB
 - Ablage im Daten-Repo: `scenes/<id>/scene.json` (Posen als Quaternionen) und `scenes/<id>/drawings/<paket>_<ansicht>.png`
 - Die Ansichten werden aus der Pose gerendert und nicht gespeichert, deshalb bleiben die Daten klein.
-- Figur: ein `SkinnedMesh` mit 52 Knochen (Mixamo-Benennung, 15 Fingerknochen pro Hand)
+- Figur: ein `SkinnedMesh`, das aus der Skelett-Definition der Szene gebaut wird (UE5-Benennung; Standard oder aus FBX importiert)
+- Import: three.js FBXLoader/GLTFLoader (`app/vendor/three/addons/loaders`)
 - Lokal testen: `python -m http.server` im Repo-Ordner, dann http://localhost:8000/app/

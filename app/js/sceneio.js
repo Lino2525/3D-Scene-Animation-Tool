@@ -43,7 +43,7 @@ export async function exportSceneZip(sync, onProgress = () => {}) {
     }
   }
   onProgress('Animation');
-  if (s.packages.length) files.push({ name: 'animation.glb', data: new Uint8Array(await exportGLB(s.packages, s.fps, s.name, sceneKind(s))) });
+  if (s.packages.length) files.push({ name: 'animation.glb', data: new Uint8Array(await exportGLB(s.packages, s.fps, s.name, sceneKind(s), s.skeleton)) });
   onProgress('ZIP packen');
   return writeZip(files);
 }
@@ -63,6 +63,8 @@ export async function importSceneZip(store, file, nameFallback = 'Importierte Sz
   scene.defaultFrames = src.defaultFrames || src.settings?.defaultFrames || 12;
   if (src.perspective) scene.perspective = src.perspective;
   if (src.fpMode) scene.fpMode = src.fpMode;
+  if (src.skeleton) { scene.skeleton = src.skeleton; scene.poseFormat = src.poseFormat || 2; }
+  else delete scene.skeleton; // alte Posen → werden beim Öffnen auf UE5 umgerechnet
 
   // Ordner nach Nummer zuordnen: "01_Name/links_zeichnung.png"
   const folders = new Map();

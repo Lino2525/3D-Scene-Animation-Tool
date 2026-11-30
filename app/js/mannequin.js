@@ -1,232 +1,214 @@
-// Neutrale Gliederpuppe mit Mixamo-kompatiblem Skelett.
-// Ein einziges SkinnedMesh (jeder Körperteil starr an einen Knochen gebunden),
-// damit Blender und Unreal beim GLB-Import ein echtes Armature/Skeleton bekommen.
+// Neutrale Gliederpuppe auf UE5-Mannequin-Skelett.
+// Die Figur wird aus einer Skelett-Definition gebaut (Standard oder aus Unreal importiert):
+// ein einziges SkinnedMesh, jeder Körperteil starr an einen Knochen gebunden.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  defaultSkeleton, createRig, resetRig, setWorldQuat, setWorldPos, aimBone, alignHand, handBasis, applyTPose,
+  SIDES, FINGERS, BONE_LABELS, boneLabel, isHandBone, sideOf, skeletonHeight,
+} from './skeleton.js';
 
-// Finger: linke Hand zeigt in der Ruhepose (T-Pose) nach +X, Handfläche nach unten (-Y), Daumen nach vorne (+Z)
-const FINGERS = {
-  Index: { base: [0.095, 0.002, 0.03], segs: [0.04, 0.025, 0.022], r: 0.0092 },
-  Middle: { base: [0.098, 0.002, 0.009], segs: [0.045, 0.028, 0.023], r: 0.0095 },
-  Ring: { base: [0.093, 0.002, -0.012], segs: [0.042, 0.026, 0.022], r: 0.009 },
-  Pinky: { base: [0.085, 0.0, -0.031], segs: [0.033, 0.021, 0.019], r: 0.008 },
-};
-const THUMB = { base: [0.028, -0.014, 0.028], dir: [0.76, -0.22, 0.61], segs: [0.04, 0.032, 0.028], r: 0.011 };
-export const FINGER_NAMES = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
-
-function fingerBones() {
-  const out = [];
-  for (const [f, d] of Object.entries(FINGERS)) {
-    out.push([`LeftHand${f}1`, 'LeftHand', d.base]);
-    out.push([`LeftHand${f}2`, `LeftHand${f}1`, [d.segs[0], 0, 0]]);
-    out.push([`LeftHand${f}3`, `LeftHand${f}2`, [d.segs[1], 0, 0]]);
-  }
-  const t = THUMB.dir;
-  out.push(['LeftHandThumb1', 'LeftHand', THUMB.base]);
-  out.push(['LeftHandThumb2', 'LeftHandThumb1', t.map((v) => v * THUMB.segs[0])]);
-  out.push(['LeftHandThumb3', 'LeftHandThumb2', t.map((v) => v * THUMB.segs[1])]);
-  return out;
-}
-
-// [Name, Eltern, Offset zum Elternknochen in Metern] – Figur schaut nach +Z, ihre linke Seite ist +X.
-const LEFT_BONES = [
-  ['LeftShoulder', 'Spine2', [0.06, 0.11, 0]],
-  ['LeftArm', 'LeftShoulder', [0.11, 0, 0]],
-  ['LeftForeArm', 'LeftArm', [0.27, 0, 0]],
-  ['LeftHand', 'LeftForeArm', [0.25, 0, 0]],
-  ...fingerBones(),
-  ['LeftUpLeg', 'Hips', [0.09, -0.06, 0]],
-  ['LeftLeg', 'LeftUpLeg', [0, -0.42, 0]],
-  ['LeftFoot', 'LeftLeg', [0, -0.41, 0]],
-  ['LeftToeBase', 'LeftFoot', [0, -0.06, 0.12]],
-];
-
-export const BONE_DEFS = [
-  ['Hips', null, [0, 0.97, 0]],
-  ['Spine', 'Hips', [0, 0.10, 0]],
-  ['Spine1', 'Spine', [0, 0.12, 0]],
-  ['Spine2', 'Spine1', [0, 0.12, 0]],
-  ['Neck', 'Spine2', [0, 0.16, 0]],
-  ['Head', 'Neck', [0, 0.09, 0]],
-  ...LEFT_BONES,
-  ...LEFT_BONES.map(([n, p, o]) => [n.replace('Left', 'Right'), p.replace('Left', 'Right'), [-o[0], o[1], o[2]]]),
-];
-
-export const BONE_LABELS = {
-  Hips: 'Hüfte (ganze Figur)', Spine: 'Bauch', Spine1: 'Brust unten', Spine2: 'Brust', Neck: 'Hals', Head: 'Kopf',
-};
-for (const side of ['Left', 'Right']) {
-  const s = side === 'Left' ? 'L' : 'R';
-  Object.assign(BONE_LABELS, {
-    [side + 'Shoulder']: `Schulter ${s}`, [side + 'Arm']: `Oberarm ${s}`, [side + 'ForeArm']: `Unterarm ${s}`,
-    [side + 'Hand']: `Hand ${s}`, [side + 'UpLeg']: `Oberschenkel ${s}`, [side + 'Leg']: `Unterschenkel ${s}`,
-    [side + 'Foot']: `Fuß ${s}`, [side + 'ToeBase']: `Zehen ${s}`,
-  });
-  const fn = { Thumb: 'Daumen', Index: 'Zeigefinger', Middle: 'Mittelfinger', Ring: 'Ringfinger', Pinky: 'Kleiner Finger' };
-  for (const f of FINGER_NAMES) for (let i = 1; i <= 3; i++) BONE_LABELS[`${side}Hand${f}${i}`] = `${fn[f]} ${i} ${s}`;
-}
-
-export const isHandBone = (name) => /^(Left|Right)Hand/.test(name);
-export const sideOf = (name) => (name.startsWith('Left') ? 'Left' : name.startsWith('Right') ? 'Right' : null);
-
+export { BONE_LABELS, boneLabel, isHandBone, sideOf };
 export const BASE_COLOR = new THREE.Color(0xd6d6d6);
-const _v = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
+const V3 = THREE.Vector3;
+const Q = THREE.Quaternion;
+const UP = new V3(0, 1, 0);
+const DEG = THREE.MathUtils.degToRad;
 
 /**
  * kind: 'tp' (ganze Figur), 'fp-free' (First Person, nur Arme), 'fp-weapon' (First Person mit Waffe)
- * Das Skelett ist immer komplett (gleiche Knochen = gleicher Export), nur die sichtbaren Teile unterscheiden sich.
+ * def:  Skelett-Definition (siehe skeleton.js), Standard = UE5-Mannequin mit bisherigen Proportionen
  */
-export function createMannequin(kind = 'tp') {
+export function createMannequin(kind = 'tp', def = null) {
+  def = def || defaultSkeleton();
   const armsOnly = kind.startsWith('fp');
-  // --- Skelett
-  const bones = {};
-  const world = {}; // Bind-Positionen in Weltkoordinaten
-  for (const [name, parent, off] of BONE_DEFS) {
-    const b = new THREE.Bone();
-    b.name = name;
-    b.position.fromArray(off);
-    bones[name] = b;
-    world[name] = new THREE.Vector3().fromArray(off);
-    if (parent) {
-      bones[parent].add(b);
-      world[name].add(world[parent]);
-    }
-  }
-  const boneList = BONE_DEFS.map(([n]) => bones[n]);
+  const rig = createRig(def);
+  const { bones, list: boneList } = rig;
+  const get = (n) => bones[n] || null;
+  const W = (n) => (rig.rest[n] ? rig.rest[n].wp.clone() : null);
   const boneIndex = Object.fromEntries(boneList.map((b, i) => [b.name, i]));
+  const k = skeletonHeight(rig) / 1.78; // Größenfaktor für Dicken
 
-  // --- Geometrie (Weltkoordinaten der Ruhepose)
+  // ---------------------------------------------------------------- Geometrie (Ruhepose, Welt)
   const parts = [];
   const add = (geo, bone) => {
+    if (!(bone in boneIndex)) return;
     const n = geo.attributes.position.count;
     const idx = new Uint16Array(n * 4);
     const wts = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) { idx[i * 4] = boneIndex[bone]; wts[i * 4] = 1; }
     geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
     geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wts, 4));
-    if (geo.index === null) throw new Error('indexed geometry expected');
     parts.push(geo);
   };
-  const P = (name, dx = 0, dy = 0, dz = 0) => world[name].clone().add(_v.set(dx, dy, dz));
-  const ellipsoid = (bone, c, sx, sy, sz) => {
-    const small = Math.max(sx, sy, sz) < 0.02;
-    add(new THREE.SphereGeometry(1, small ? 10 : 24, small ? 8 : 16).scale(sx, sy, sz).translate(c.x, c.y, c.z), bone);
+  const sphereGeo = (r) => new THREE.SphereGeometry(1, r < 0.02 ? 10 : 24, r < 0.02 ? 8 : 16);
+  /** Ellipsoid mit Halbachsen rx/ry/rz entlang der Achsen ax/ay/az (Standard: Welt) */
+  const ellipsoid = (bone, c, rx, ry, rz, ax = null, ay = null) => {
+    if (!c) return;
+    const g = sphereGeo(Math.max(rx, ry, rz)).scale(rx, ry, rz);
+    if (ax) {
+      const x = ax.clone().normalize();
+      const z = new V3().crossVectors(x, ay).normalize();
+      const y = new V3().crossVectors(z, x);
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(x, y, z));
+    }
+    add(g.translate(c.x, c.y, c.z), bone);
   };
   const sphere = (bone, c, r) => ellipsoid(bone, c, r, r, r);
   const limb = (bone, a, b, ra, rb) => {
+    if (!a || !b) return;
     const dir = b.clone().sub(a);
     const len = dir.length();
-    const g = new THREE.CylinderGeometry(rb, ra, len, ra < 0.02 ? 10 : 18, 1, true); // +Y-Ende = b
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
+    if (len < 1e-4) return;
+    const g = new THREE.CylinderGeometry(rb, ra, len, ra < 0.02 ? 10 : 18, 1, true);
+    g.applyQuaternion(new Q().setFromUnitVectors(UP, dir.normalize()));
     const m = a.clone().add(b).multiplyScalar(0.5);
     add(g.translate(m.x, m.y, m.z), bone);
   };
+  const mid = (a, b, t = 0.5) => (a && b ? a.clone().lerp(b, t) : null);
+  const firstOf = (...names) => names.find((n) => bones[n]);
 
-  // Rumpf
   if (!armsOnly) {
-  ellipsoid('Hips', P('Hips', 0, 0.0, 0), 0.155, 0.11, 0.105);
-  ellipsoid('Spine', P('Spine', 0, 0.06, 0.0), 0.13, 0.1, 0.09);
-  ellipsoid('Spine1', P('Spine1', 0, 0.05, 0.005), 0.145, 0.1, 0.098);
-  ellipsoid('Spine2', P('Spine2', 0, 0.06, 0.0), 0.175, 0.125, 0.108);
-  limb('Neck', P('Neck', 0, -0.03, 0), P('Head', 0, 0.02, 0), 0.048, 0.042);
-  // Kopf: Schädel + Kinn + kleine Nase, damit vorne/hinten erkennbar ist
-  ellipsoid('Head', P('Head', 0, 0.095, 0.0), 0.088, 0.112, 0.1);
-  ellipsoid('Head', P('Head', 0, 0.035, 0.035), 0.068, 0.06, 0.068);
-  ellipsoid('Head', P('Head', 0, 0.085, 0.098), 0.014, 0.022, 0.016);
+    // Rumpf aus Becken + Wirbelsäule
+    const pel = W('pelvis');
+    ellipsoid('pelvis', pel, 0.155 * k, 0.11 * k, 0.105 * k);
+    const spine = ['spine_01', 'spine_02', 'spine_03', 'spine_04', 'spine_05'].filter((n) => bones[n]);
+    const neck = firstOf('neck_01', 'head');
+    const chain = [...spine, neck].filter(Boolean);
+    // Radien je nach Höhe im Rumpf (unten schmal, Brust breit)
+    const width = (t) => (0.13 + 0.05 * Math.max(0, t - 0.35) / 0.65) * k;
+    const depth = (t) => (0.092 + 0.018 * Math.max(0, t - 0.4) / 0.6) * k;
+    for (let i = 0; i < chain.length - 1; i++) {
+      const a = W(chain[i]), b = W(chain[i + 1]);
+      const t = (i + 0.5) / Math.max(1, chain.length - 1);
+      const len = a.distanceTo(b);
+      const isChest = i === chain.length - 2;
+      ellipsoid(chain[i], mid(a, b, isChest ? 0.4 : 0.5), width(t), Math.max(len * 0.85, isChest ? 0.12 * k : 0.05 * k), depth(t));
+    }
+    const head = W('head');
+    if (neck && head) limb(firstOf('neck_01', 'neck_02', 'head'), W(neck).add(new V3(0, -0.03 * k, 0)), head.clone().add(new V3(0, 0.02 * k, 0)), 0.048 * k, 0.042 * k);
+    if (bones.neck_02 && head) limb('neck_02', W('neck_02'), head, 0.044 * k, 0.042 * k);
+    if (head) {
+      ellipsoid('head', head.clone().add(new V3(0, 0.095 * k, 0)), 0.088 * k, 0.112 * k, 0.1 * k);
+      ellipsoid('head', head.clone().add(new V3(0, 0.035 * k, 0.035 * k)), 0.068 * k, 0.06 * k, 0.068 * k);
+      ellipsoid('head', head.clone().add(new V3(0, 0.085 * k, 0.098 * k)), 0.014 * k, 0.022 * k, 0.016 * k);
+    }
   }
 
-  for (const side of ['Left', 'Right']) {
-    const s = side === 'Left' ? 1 : -1;
-    const B = (n) => side + n;
+  for (const s of SIDES) {
+    const B = (n) => `${n}_${s}`;
     // Arm
-    limb(B('Shoulder'), P(B('Shoulder'), -0.02 * s), P(B('Arm')), 0.038, 0.04);
-    sphere(B('Arm'), P(B('Arm')), 0.058);
-    limb(B('Arm'), P(B('Arm')), P(B('ForeArm')), 0.05, 0.04);
-    sphere(B('ForeArm'), P(B('ForeArm')), 0.042);
-    limb(B('ForeArm'), P(B('ForeArm')), P(B('Hand')), 0.04, 0.03);
-    sphere(B('Hand'), P(B('Hand')), 0.031);
-    ellipsoid(B('Hand'), P(B('Hand'), 0.052 * s, 0.001, -0.001), 0.056, 0.022, 0.05);
+    if (bones[B('clavicle')]) limb(B('clavicle'), mid(W(B('clavicle')), W(B('upperarm')), 0.2), W(B('upperarm')), 0.038 * k, 0.04 * k);
+    sphere(B('upperarm'), W(B('upperarm')), 0.058 * k);
+    limb(B('upperarm'), W(B('upperarm')), W(B('lowerarm')), 0.05 * k, 0.04 * k);
+    sphere(B('lowerarm'), W(B('lowerarm')), 0.042 * k);
+    limb(B('lowerarm'), W(B('lowerarm')), W(B('hand')), 0.04 * k, 0.03 * k);
+    sphere(B('hand'), W(B('hand')), 0.031 * k);
+    // Handfläche
+    resetRig(rig);
+    const hb = handBasis(get, s);
+    if (hb) {
+      const hand = W(B('hand'));
+      const knuck = W(B('middle_01')) || hand.clone().addScaledVector(hb.along, 0.1 * k);
+      const palmLen = hand.distanceTo(knuck);
+      ellipsoid(B('hand'), hand.clone().addScaledVector(hb.along, palmLen * 0.55), palmLen * 0.58, 0.022 * k, 0.05 * k, hb.along, hb.normal.clone().negate());
+    }
     // Finger
-    for (const [f, d] of Object.entries(FINGERS)) {
-      const j = [1, 2, 3].map((i) => P(B(`Hand${f}${i}`)));
-      const tip = j[2].clone().add(_v.set(d.segs[2] * s, 0, 0));
+    for (const f of FINGERS) {
+      const j = [1, 2, 3].map((i) => W(B(`${f}_0${i}`)));
+      if (!j[0] || !j[1] || !j[2]) continue;
+      const tipDir = j[2].clone().sub(j[1]);
+      const tip = j[2].clone().add(tipDir.multiplyScalar(f === 'thumb' ? 0.9 : 0.85));
+      const r0 = (f === 'thumb' ? 0.011 : f === 'pinky' ? 0.008 : 0.0093) * k;
+      if (f === 'thumb' && hb) limb(B('thumb_01'), W(B('hand')).addScaledVector(hb.along, 0.012 * k), j[0], 0.016 * k, r0 * 1.1);
       for (let i = 0; i < 3; i++) {
-        const rr = d.r * (1 - i * 0.1);
-        sphere(B(`Hand${f}${i + 1}`), j[i], rr * 1.05);
-        limb(B(`Hand${f}${i + 1}`), j[i], i < 2 ? j[i + 1] : tip, rr, rr * 0.92);
+        const rr = r0 * (1 - i * 0.09);
+        sphere(B(`${f}_0${i + 1}`), j[i], rr * 1.05);
+        limb(B(`${f}_0${i + 1}`), j[i], i < 2 ? j[i + 1] : tip, rr, rr * 0.92);
       }
-      sphere(B(`Hand${f}3`), tip, d.r * 0.75);
+      sphere(B(`${f}_03`), tip, r0 * 0.75);
     }
-    {
-      const j = [1, 2, 3].map((i) => P(B(`HandThumb${i}`)));
-      const dir = new THREE.Vector3(THUMB.dir[0] * s, THUMB.dir[1], THUMB.dir[2]);
-      const tip = j[2].clone().addScaledVector(dir, THUMB.segs[2]);
-      limb(B('HandThumb1'), P(B('Hand'), 0.012 * s, -0.004, 0.012), j[0], 0.016, THUMB.r * 1.1);
-      for (let i = 0; i < 3; i++) {
-        const rr = THUMB.r * (1 - i * 0.08);
-        sphere(B(`HandThumb${i + 1}`), j[i], rr * 1.05);
-        limb(B(`HandThumb${i + 1}`), j[i], i < 2 ? j[i + 1] : tip, rr, rr * 0.92);
-      }
-      sphere(B('HandThumb3'), tip, THUMB.r * 0.78);
-    }
-    // Bein
     if (armsOnly) continue;
-    sphere(B('UpLeg'), P(B('UpLeg')), 0.078);
-    limb(B('UpLeg'), P(B('UpLeg')), P(B('Leg')), 0.076, 0.052);
-    sphere(B('Leg'), P(B('Leg')), 0.052);
-    limb(B('Leg'), P(B('Leg')), P(B('Foot')), 0.05, 0.035);
-    sphere(B('Foot'), P(B('Foot')), 0.038);
-    ellipsoid(B('Foot'), P(B('Foot'), 0, -0.045, 0.04), 0.046, 0.036, 0.092);
-    ellipsoid(B('ToeBase'), P(B('ToeBase'), 0, -0.002, 0.035), 0.043, 0.022, 0.045);
+    // Bein
+    sphere(B('thigh'), W(B('thigh')), 0.078 * k);
+    limb(B('thigh'), W(B('thigh')), W(B('calf')), 0.076 * k, 0.052 * k);
+    sphere(B('calf'), W(B('calf')), 0.052 * k);
+    limb(B('calf'), W(B('calf')), W(B('foot')), 0.05 * k, 0.035 * k);
+    sphere(B('foot'), W(B('foot')), 0.038 * k);
+    const foot = W(B('foot')), ball = W(B('ball'));
+    if (foot && ball) {
+      const fwd = ball.clone().sub(foot);
+      fwd.y = 0;
+      fwd.normalize();
+      const ground = Math.min(foot.y, ball.y) - 0.02 * k;
+      const heel = foot.clone().setY(ground + 0.036 * k).addScaledVector(fwd, -0.04 * k);
+      const toe = ball.clone().setY(ground + 0.022 * k);
+      ellipsoid(B('foot'), mid(heel, toe), heel.distanceTo(toe) * 0.62, 0.036 * k, 0.046 * k, fwd, UP);
+      ellipsoid(B('ball'), toe.clone().addScaledVector(fwd, 0.035 * k), 0.045 * k, 0.022 * k, 0.043 * k, fwd, UP);
+    }
   }
 
   const geometry = mergeGeometries(parts, false);
   const colors = new Float32Array(geometry.attributes.position.count * 3);
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.0 });
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.name = 'MannequinMesh';
   mesh.frustumCulled = false;
-  mesh.castShadow = true;
-  // großzügige Hülle, damit Raycasts auch bei extremen Posen treffen
-  mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 4);
+  mesh.boundingSphere = new THREE.Sphere(new V3(0, 1, 0), 4);
 
   const root = new THREE.Group();
   root.name = 'Mannequin';
-  root.add(bones.Hips);
+  root.add(rig.root);
   root.add(mesh);
+  resetRig(rig);
   root.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(boneList);
-  mesh.bind(skeleton);
-
-  const rest = Object.fromEntries(boneList.map((b) => [b.name, b.position.clone()]));
+  mesh.bind(new THREE.Skeleton(boneList));
   const skinIdx = geometry.attributes.skinIndex;
 
+  // ---------------------------------------------------------------- Hand-Achsen (aus der Ruhepose)
+  // Für jedes Fingerglied: Krümm-Achse (Richtung Handfläche) und Spreiz-Achse, im lokalen Knochen-Raum
+  const fingerAxes = {};
+  for (const s of SIDES) {
+    const hb = handBasis(get, s);
+    if (!hb) continue;
+    for (const f of FINGERS) {
+      for (let i = 1; i <= 3; i++) {
+        const n = `${f}_0${i}_${s}`, c = i < 3 ? `${f}_0${i + 1}_${s}` : null;
+        if (!bones[n]) continue;
+        const d = c && bones[c] ? W(c).sub(W(n)).normalize() : W(n).sub(W(`${f}_0${i - 1}_${s}`) || W(`hand_${s}`)).normalize();
+        const inv = rig.rest[n].wq.clone().invert();
+        let toward = hb.normal.clone().negate(); // Finger krümmen sich zur Handfläche hin
+        if (f === 'thumb') toward = toward.multiplyScalar(0.6).addScaledVector(hb.along, 0.3).addScaledVector(hb.across, -0.6).normalize();
+        const curl = new V3().crossVectors(d, toward).normalize().applyQuaternion(inv);
+        const spread = new V3().crossVectors(d, hb.across.clone().negate()).normalize().applyQuaternion(inv);
+        fingerAxes[n] = { curl, spread };
+      }
+    }
+  }
+
+  // Ego-Auge relativ zum Kopf (aus der Ruhepose)
+  const headRest = rig.rest.head || rig.rest.neck_01;
+  const eye = headRest ? {
+    offset: new V3(0, 0.1 * k, 0.09 * k).applyQuaternion(headRest.wq.clone().invert()),
+    fwd: new V3(0, 0, 1).applyQuaternion(headRest.wq.clone().invert()),
+    up: new V3(0, 1, 0).applyQuaternion(headRest.wq.clone().invert()),
+  } : null;
+  const headBone = bones.head || bones.neck_01;
+
+  const pelvis = bones.pelvis || boneList[1] || boneList[0];
+  const r4 = (x) => Math.round(x * 1e4) / 1e4;
+  const r6 = (x) => Math.round(x * 1e6) / 1e6;
+
   const api = {
-    root, mesh, bones, boneList, skeleton, kind,
+    root, mesh, bones, boneList, kind, def, rig,
+    skeleton: mesh.skeleton,
     weapon: null,
+    rest: rig.rest,
+    pelvisName: pelvis.name,
 
-    /** Standard-Pose je nach Szenentyp */
-    setDefaultPose() {
-      if (kind === 'tp') api.setAPose(); else fpPose(kind === 'fp-weapon');
-    },
+    boneFromHit(hit) { return boneList[skinIdx.getX(hit.face.a)]; },
 
-    /** Augenposition + Blickrichtung für die Ego-Sicht (schreibt in pos/quat) */
-    getEye(pos, quat) {
-      const head = bones.Head;
-      head.updateWorldMatrix(true, false);
-      pos.copy(EYE_OFFSET).applyMatrix4(head.matrixWorld);
-      head.getWorldQuaternion(quat).multiply(LOOK_FIX);
-    },
-
-    /** Knochen unter einem Raycast-Treffer */
-    boneFromHit(hit) {
-      return boneList[skinIdx.getX(hit.face.a)];
-    },
-
-    /** Einfärben: {boneName: Color} */
     setHighlights(map = {}) {
       const c = geometry.attributes.color;
       for (let i = 0; i < c.count; i++) {
@@ -236,8 +218,9 @@ export function createMannequin(kind = 'tp') {
       c.needsUpdate = true;
     },
 
+    /** Pose = lokale Rotationen aller Knochen + Beckenposition */
     getPose() {
-      const out = { bones: {}, hips: bones.Hips.position.toArray().map(r4) };
+      const out = { bones: {}, pelvis: pelvis.position.toArray().map(r4) };
       for (const b of boneList) out.bones[b.name] = b.quaternion.toArray().map(r6);
       return out;
     },
@@ -246,176 +229,172 @@ export function createMannequin(kind = 'tp') {
       if (!pose) return;
       for (const b of boneList) {
         const q = pose.bones?.[b.name];
-        if (q) b.quaternion.fromArray(q); else b.quaternion.identity();
+        if (q) b.quaternion.fromArray(q); else b.quaternion.copy(rig.rest[b.name].q);
+        b.position.copy(rig.rest[b.name].t);
       }
-      if (pose.hips) bones.Hips.position.fromArray(pose.hips);
+      if (pose.pelvis) pelvis.position.fromArray(pose.pelvis);
       root.updateMatrixWorld(true);
     },
 
-    /** Ruhepose = T-Pose (Bind-Pose) */
-    setRestPose() {
-      for (const b of boneList) { b.quaternion.identity(); b.position.copy(rest[b.name]); }
-      root.updateMatrixWorld(true);
-    },
+    setRestPose() { resetRig(rig); root.updateMatrixWorld(true); },
+
+    setTPose() { resetRig(rig); applyTPose(get); root.updateMatrixWorld(true); },
 
     setAPose() {
-      api.setRestPose();
-      bones.LeftArm.rotation.set(0, 0, THREE.MathUtils.degToRad(-55));
-      bones.RightArm.rotation.set(0, 0, THREE.MathUtils.degToRad(55));
-      bones.LeftForeArm.rotation.set(0, THREE.MathUtils.degToRad(-10), 0);
-      bones.RightForeArm.rotation.set(0, THREE.MathUtils.degToRad(10), 0);
-      api.applyHandPreset('Left', 'relaxed');
-      api.applyHandPreset('Right', 'relaxed');
+      api.setTPose();
+      for (const s of SIDES) {
+        const x = s === 'l' ? 1 : -1;
+        aimBone(get(`upperarm_${s}`), get(`lowerarm_${s}`), new V3(0.57 * x, -0.82, 0));
+        aimBone(get(`lowerarm_${s}`), get(`hand_${s}`), new V3(0.52 * x, -0.84, 0.15));
+        alignHand(get, s, new V3(0.45 * x, -0.88, 0.15), new V3(-0.88 * x, -0.45, 0));
+        api.applyHandPreset(s, 'relaxed');
+      }
       root.updateMatrixWorld(true);
+    },
+
+    setDefaultPose() {
+      if (kind === 'tp') api.setAPose(); else fpPose(kind === 'fp-weapon');
     },
 
     resetBone(name) {
-      bones[name].quaternion.identity();
-      if (name === 'Hips') bones.Hips.position.copy(rest.Hips);
+      const b = bones[name];
+      if (!b) return;
+      b.quaternion.copy(rig.rest[name].q);
+      b.position.copy(rig.rest[name].t);
       root.updateMatrixWorld(true);
     },
 
-    /** Spiegelt an der YZ-Ebene. mode: 'swap' | 'LtoR' | 'RtoL' */
+    /** Spiegelt an der YZ-Ebene (Welt-Änderungen gegenüber der Ruhepose). mode: 'swap' | 'LtoR' | 'RtoL' */
     mirror(mode = 'swap') {
-      const pose = api.getPose();
-      const m = (q) => [q[0], -q[1], -q[2], q[3]];
-      const next = JSON.parse(JSON.stringify(pose));
-      for (const name of Object.keys(pose.bones)) {
-        const isL = name.startsWith('Left'), isR = name.startsWith('Right');
-        const other = isL ? name.replace('Left', 'Right') : isR ? name.replace('Right', 'Left') : name;
-        if (mode === 'swap') next.bones[name] = m(pose.bones[other]);
-        else if (mode === 'LtoR' && isR) next.bones[name] = m(pose.bones[other]);
-        else if (mode === 'RtoL' && isL) next.bones[name] = m(pose.bones[other]);
+      root.updateMatrixWorld(true);
+      const delta = {};
+      for (const b of boneList) delta[b.name] = b.getWorldQuaternion(new Q()).multiply(rig.rest[b.name].wq.clone().invert());
+      const m = (q) => new Q(q.x, -q.y, -q.z, q.w);
+      const pelW = pelvis.getWorldPosition(new V3());
+      for (const b of boneList) {
+        const n = b.name, s = sideOf(n);
+        const other = s === 'l' ? n.replace(/_l$/, '_r') : s === 'r' ? n.replace(/_r$/, '_l') : n;
+        let d = delta[n];
+        if (mode === 'swap') d = m(delta[other] || delta[n]);
+        else if (mode === 'LtoR' && s === 'r' && delta[other]) d = m(delta[other]);
+        else if (mode === 'RtoL' && s === 'l' && delta[other]) d = m(delta[other]);
+        setWorldQuat(b, d.clone().multiply(rig.rest[n].wq));
       }
-      if (mode === 'swap') next.hips = [-pose.hips[0], pose.hips[1], pose.hips[2]];
-      api.setPose(next);
+      if (mode === 'swap') setWorldPos(pelvis, pelW.setX(-pelW.x));
+      root.updateMatrixWorld(true);
     },
 
-    /** Hand-Vorlage anwenden. side: 'Left' | 'Right' */
+    /** Hand-Vorlage. side: 'l' | 'r' */
     applyHandPreset(side, key) {
       const pr = HAND_PRESETS[key];
       if (pr) setHand(side, pr.curl, pr.spread || [0, 0, 0, 0, 0]);
     },
-
-    /** Hand stufenlos schließen, f = 0 (offen) … 1 (Faust) */
-    setHandCurl(side, f) {
-      setHand(side, [f * 0.9, f, f, f, f], [0, 0, 0, 0, 0]);
-    },
-
-    /** ungefährer Schließ-Grad einer Hand (für den Regler) */
+    setHandCurl(side, f) { setHand(side, [f * 0.9, f, f, f, f], [0, 0, 0, 0, 0]); },
     getHandCurl(side) {
-      const q = bones[`${side}HandMiddle1`].quaternion;
+      const b = bones[`middle_01_${side}`];
+      if (!b) return 0;
+      const q = rig.rest[b.name].q.clone().invert().multiply(b.quaternion);
       return Math.min(1, Math.max(0, (2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI) / CURL[0]));
     },
 
-    /** Ruhe-Positionen (für Export) */
-    rest,
+    /** Augenposition + Blickrichtung für die Ego-Sicht */
+    getEye(pos, quat) {
+      if (!eye) { pos.set(0, 1.66, 0.09); quat.identity(); return; }
+      headBone.updateWorldMatrix(true, false);
+      pos.copy(eye.offset).applyMatrix4(headBone.matrixWorld);
+      const hq = headBone.getWorldQuaternion(new Q());
+      const f = eye.fwd.clone().applyQuaternion(hq).normalize();
+      const u = eye.up.clone().applyQuaternion(hq);
+      // Kamera schaut entlang −Z: Basis (rechts, oben, −vorne)
+      const right = new V3().crossVectors(f, u).normalize();
+      const up = new V3().crossVectors(right, f).normalize();
+      quat.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, f.negate()));
+    },
   };
+
+  // ---------------------------------------------------------------- Finger
   function setHand(side, curl, spread) {
-    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-    const set = (name, q) => {
-      const b = bones[`${side}Hand${name}`];
-      b.quaternion.copy(q);
-      if (side === 'Right') { b.quaternion.y *= -1; b.quaternion.z *= -1; }
-    };
-    FINGER_NAMES.forEach((f, k) => {
-      if (f === 'Thumb') {
-        for (let i = 0; i < 3; i++) {
-          qa.setFromAxisAngle(THUMB_AXIS, THREE.MathUtils.degToRad(curl[0] * THUMB_CURL[i]));
-          if (i === 0) qa.premultiply(qb.setFromAxisAngle(Y, THREE.MathUtils.degToRad(curl[0] * 50)));
-          set(`Thumb${i + 1}`, qa);
-        }
-        return;
-      }
-      for (let i = 0; i < 3; i++) {
-        qa.setFromAxisAngle(Z, -THREE.MathUtils.degToRad(curl[k] * CURL[i]));
-        if (i === 0) qa.premultiply(qb.setFromAxisAngle(Y, THREE.MathUtils.degToRad(spread[k])));
-        set(`${f}${i + 1}`, qa);
+    FINGERS.forEach((f, fi) => {
+      for (let i = 1; i <= 3; i++) {
+        const n = `${f}_0${i}_${side}`;
+        const b = bones[n], ax = fingerAxes[n];
+        if (!b || !ax) continue;
+        const ang = f === 'thumb' ? curl[0] * THUMB_CURL[i - 1] : curl[fi] * CURL[i - 1];
+        const q = rig.rest[n].q.clone();
+        if (i === 1 && spread[fi]) q.multiply(new Q().setFromAxisAngle(ax.spread, DEG(spread[fi])));
+        if (f === 'thumb' && i === 1) q.multiply(new Q().setFromAxisAngle(ax.spread, DEG(curl[0] * 40)));
+        q.multiply(new Q().setFromAxisAngle(ax.curl, DEG(ang)));
+        b.quaternion.copy(q);
       }
     });
     root.updateMatrixWorld(true);
   }
 
   // ---------------------------------------------------------------- First Person
-  const V3 = THREE.Vector3;
-  const _m = new THREE.Matrix4(), _qw = new THREE.Quaternion(), _qp = new THREE.Quaternion();
-  /** Knochen so drehen, dass seine lokale X-Achse in Weltrichtung x zeigt (Y möglichst nach yHint) */
-  function setWorldBasis(bone, x, yHint) {
-    const X = x.clone().normalize();
-    const Z = new V3().crossVectors(X, yHint).normalize();
-    const Y = new V3().crossVectors(Z, X);
-    _qw.setFromRotationMatrix(_m.makeBasis(X, Y, Z));
-    bone.parent.getWorldQuaternion(_qp);
-    bone.quaternion.copy(_qp.invert().multiply(_qw));
-    bone.updateMatrixWorld(true);
-  }
-  /** Einfache 2-Knochen-IK: Handgelenk an target, Ellbogen Richtung pole, Hand nach fingerDir/palm */
-  function solveArm(side, target, pole, fingerDir, palm) {
-    const s = side === 'Left' ? 1 : -1;
-    const arm = bones[side + 'Arm'], fore = bones[side + 'ForeArm'], hand = bones[side + 'Hand'];
+  /** 2-Knochen-IK: Handgelenk an target, Ellbogen Richtung pole, Hand nach along/palm ausrichten */
+  function solveArm(side, target, pole, along, palm) {
+    const arm = get(`upperarm_${side}`), fore = get(`lowerarm_${side}`), hand = get(`hand_${side}`);
+    if (!arm || !fore || !hand) return;
     root.updateMatrixWorld(true);
     const S = arm.getWorldPosition(new V3());
-    const a = fore.position.length(), b = hand.position.length();
+    const a = fore.getWorldPosition(new V3()).distanceTo(S);
+    const b = hand.getWorldPosition(new V3()).distanceTo(fore.getWorldPosition(new V3()));
     const toT = target.clone().sub(S);
     const d = Math.min(toT.length(), a + b - 1e-4);
     const dir = toT.normalize();
-    const along = (a * a - b * b + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(0, a * a - along * along));
+    const al = (a * a - b * b + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, a * a - al * al));
     const perp = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize();
-    const E = S.clone().addScaledVector(dir, along).addScaledVector(perp, h);
+    const E = S.clone().addScaledVector(dir, al).addScaledVector(perp, h);
     const T = S.clone().addScaledVector(dir, d);
-    const up = perp.clone().negate();
-    setWorldBasis(arm, E.clone().sub(S).multiplyScalar(s), up);
-    setWorldBasis(fore, T.clone().sub(E).multiplyScalar(s), up);
-    setWorldBasis(hand, fingerDir.clone().multiplyScalar(s), palm.clone().negate());
+    aimBone(arm, fore, E.clone().sub(S));
+    aimBone(fore, hand, T.clone().sub(E));
+    alignHand(get, side, along, palm);
   }
   const n = (x, y, z) => new V3(x, y, z).normalize();
-  // Waffe in der Grundpose: Griff-Position + leichte Drehung zur Bildmitte
-  const WEAPON_POS = new V3(-0.18, 1.45, 0.36);
-  const WEAPON_ROT = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0.16, 0));
-  const W = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);        // Richtung im Waffen-Raum → Welt
-  const WP = (x, y, z) => W(x, y, z).add(WEAPON_POS);                        // Punkt im Waffen-Raum → Welt
+  const P = (x, y, z) => new V3(x * k, y * k, z * k);
+  const WEAPON_POS = P(-0.18, 1.45, 0.36);
+  const WEAPON_ROT = new Q().setFromEuler(new THREE.Euler(0.04, 0.16, 0));
+  const WD = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);
+  const WP = (x, y, z) => WD(x * k, y * k, z * k).add(WEAPON_POS);
   function fpPose(withWeapon) {
-    api.setRestPose();
-    // Schultern leicht nach vorne ziehen (typische First-Person-Haltung)
-    bones.LeftShoulder.rotation.set(0, THREE.MathUtils.degToRad(-25), 0);
-    bones.RightShoulder.rotation.set(0, THREE.MathUtils.degToRad(25), 0);
-    root.updateMatrixWorld(true);
+    api.setTPose();
+    // Schultern leicht nach vorne (typische First-Person-Haltung)
+    for (const s of SIDES) {
+      const c = get(`clavicle_${s}`);
+      if (c) setWorldQuat(c, new Q().setFromAxisAngle(UP, DEG(s === 'l' ? -25 : 25)).multiply(c.getWorldQuaternion(new Q())));
+    }
     if (withWeapon) {
-      // rechte Hand umgreift den Pistolengriff, linke Hand stützt am Handschutz
-      solveArm('Right', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), W(0.45, 0.2, 0.87), W(1, 0, -0.25));
-      solveArm('Left', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), W(-0.2, 0.1, 1), W(-0.1, 1, 0));
-      setHand('Right', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
-      setHand('Left', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
+      solveArm('r', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), WD(0.45, 0.2, 0.87), WD(1, 0, -0.25).normalize());
+      solveArm('l', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), WD(-0.2, 0.1, 1).normalize(), WD(-0.1, 1, 0).normalize());
+      setHand('r', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
+      setHand('l', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
     } else {
-      solveArm('Left', new V3(0.18, 1.5, 0.45), n(0.6, -1, -0.2), n(-0.25, 0.08, 1), n(-1, -0.25, 0));
-      solveArm('Right', new V3(-0.18, 1.5, 0.45), n(-0.6, -1, -0.2), n(0.25, 0.08, 1), n(1, -0.25, 0));
-      api.applyHandPreset('Left', 'relaxed');
-      api.applyHandPreset('Right', 'relaxed');
+      solveArm('l', P(0.18, 1.5, 0.45), n(0.6, -1, -0.2), n(-0.25, 0.08, 1), n(-1, -0.25, 0));
+      solveArm('r', P(-0.18, 1.5, 0.45), n(-0.6, -1, -0.2), n(0.25, 0.08, 1), n(1, -0.25, 0));
+      api.applyHandPreset('l', 'relaxed');
+      api.applyHandPreset('r', 'relaxed');
     }
     root.updateMatrixWorld(true);
   }
 
-  if (kind === 'fp-weapon') {
-    // Waffe in der Grundpose platzieren und fest an die rechte Hand hängen
+  if (kind === 'fp-weapon' && bones.hand_r) {
     fpPose(true);
-    const w = createWeapon();
-    const hand = bones.RightHand;
+    const w = createWeapon(k);
+    const hand = bones.hand_r;
     const world = new THREE.Matrix4().compose(WEAPON_POS, WEAPON_ROT, new V3(1, 1, 1));
     hand.matrixWorld.clone().invert().multiply(world).decompose(w.position, w.quaternion, w.scale);
     hand.add(w);
     api.weapon = w;
+    resetRig(rig);
   }
 
   api.setHighlights();
   return api;
 }
 
-const EYE_OFFSET = new THREE.Vector3(0, 0.1, 0.09);
-const LOOK_FIX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI); // Kamera schaut -Z, Kopf +Z
-
 /** Schlichtes Gewehr (Ursprung = Griff, +Z = Lauf nach vorne, +Y = oben) */
-function createWeapon() {
+function createWeapon(k = 1) {
   const g = new THREE.Group();
   g.name = 'Waffe';
   const light = new THREE.MeshStandardMaterial({ color: 0xe6e6e8, roughness: 0.5 });
@@ -440,14 +419,12 @@ function createWeapon() {
   box(0.012, 0.03, 0.012, 0, 0.115, 0.42, dark);             // Korn
   box(0.03, 0.022, 0.05, 0, 0.113, -0.03, dark);             // Kimme
   box(0.016, 0.03, 0.06, 0, 0.0, 0.035, dark);               // Abzugsbügel
+  g.scale.setScalar(k);
   return g;
 }
 
-const Y = new THREE.Vector3(0, 1, 0);
-const Z = new THREE.Vector3(0, 0, 1);
 const CURL = [80, 95, 60];
 const THUMB_CURL = [22, 40, 45];
-const THUMB_AXIS = new THREE.Vector3(THUMB.dir[2], 0, -THUMB.dir[0]).normalize();
 
 // Reihenfolge: Daumen, Zeige-, Mittel-, Ring-, kleiner Finger. curl 0..1, spread in Grad
 export const HAND_PRESETS = {
@@ -459,6 +436,3 @@ export const HAND_PRESETS = {
   thumbsUp: { label: 'Daumen hoch', curl: [0, 1, 1, 1, 1] },
   peace: { label: 'Peace', curl: [0.85, 0, 0, 1, 1], spread: [0, -10, 10, 0, 0] },
 };
-
-const r4 = (x) => Math.round(x * 1e4) / 1e4;
-const r6 = (x) => Math.round(x * 1e6) / 1e6;

@@ -1,6 +1,8 @@
 import { viewsFor, sceneKind, $, toast, esc, param, bindStatus, loadImage } from './common.js';
 import { requireStore, SceneSync } from './store.js';
 import { renderURL, framing } from './views.js';
+import { createRig } from './skeleton.js';
+import { Vector3 } from 'three';
 
 const VW = () => viewsFor(sync.scene);
 
@@ -381,10 +383,23 @@ $('copyPrev').onclick = copyFromPrev;
 
 // ------------------------------------------------------------------ Spiegel-Zeichnen
 const MIRROR_LABEL = { off: '⇋ Spiegeln: aus', v: '⇋ Spiegeln: ↔', h: '⇋ Spiegeln: ↕' };
-// senkrechte Achse standardmäßig durch die Körpermitte (Hüfte) der aktuellen Ansicht
+// Becken-Position in Weltkoordinaten (Rig aus dem Szenen-Skelett)
+let pelvisRig = null;
+function pelvisWorld(pose) {
+  const def = sync.scene?.skeleton;
+  if (!def || !pose?.pelvis) return [0, 0, 0];
+  if (pelvisRig?.def !== def) pelvisRig = { def, rig: createRig(def) };
+  const { rig } = pelvisRig;
+  const pel = rig.bones.pelvis;
+  if (!pel) return [0, 0, 0];
+  pel.position.fromArray(pose.pelvis);
+  rig.root.updateMatrixWorld(true);
+  return pel.getWorldPosition(new Vector3()).toArray();
+}
+// senkrechte Achse standardmäßig durch die Körpermitte (Becken) der aktuellen Ansicht
 function defaultAxis(p, v) {
   if (!axisMoved.v) {
-    const [hx, , hz] = p.pose?.hips || [0, 0, 0];
+    const [hx, , hz] = pelvisWorld(p.pose);
     const off = { front: hx, back: -hx, left: -hz, right: hz }[v] || 0;
     axis.v = SIZE / 2 + off * SIZE / framing(sceneKind(sync.scene)).H;
   }

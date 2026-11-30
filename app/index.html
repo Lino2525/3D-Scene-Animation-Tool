@@ -24,8 +24,16 @@
     <h2 style="margin:0">Szenen</h2>
     <div class="row">
       <button class="primary" id="btnNew">+ Neue Szene</button>
+      <button id="btnAnim" title="FBX/GLB-Animationen (z. B. aus Lyra) als Szenen übernehmen">Animation importieren</button>
       <label class="btnlike"><input type="file" id="importFile" accept=".zip,application/zip" hidden>ZIP importieren</label>
     </div>
+  </div>
+  <div class="skel-bar">
+    <span>Skelett für neue Szenen: <b id="skelName">…</b></span>
+    <span class="muted" id="skelInfo"></span>
+    <span class="spacer"></span>
+    <label class="btnlike" title="SKM_Manny (oder ein anderes UE5-Mannequin) als FBX aus Unreal exportieren und hier laden"><input type="file" id="skelFile" accept=".fbx,.glb,.gltf" hidden>Referenz-Skelett laden</label>
+    <button id="skelReset" hidden>Standard verwenden</button>
   </div>
   <p id="status" class="muted"></p>
   <div id="scenes" class="scene-grid"></div>
@@ -50,6 +58,33 @@
     <div class="row" style="justify-content:flex-end;margin-top:18px">
       <button value="cancel" formnovalidate>Abbrechen</button>
       <button class="primary" value="ok" id="btnCreate">Anlegen</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="animDlg" class="dlg">
+  <form method="dialog" id="animForm">
+    <h2 style="margin:0 0 6px">Animation importieren</h2>
+    <p class="muted" style="margin:0 0 12px;font-size:13px">FBX aus Unreal (z. B. Lyra), Mixamo oder GLB/glTF. Mehrere Dateien gehen auch, jede Animation wird eine eigene Szene. Aus der Animation wird alle N Frames ein Paket erzeugt.</p>
+    <label>Dateien<br><input type="file" id="animFiles" accept=".fbx,.glb,.gltf" multiple style="width:100%"></label>
+    <p style="margin:14px 0 6px"><b>Perspektive</b></p>
+    <div class="pick">
+      <label><input type="radio" name="aPersp" value="tp" checked><span><b>Third Person</b><small>Ganze Figur</small></span></label>
+      <label><input type="radio" name="aPersp" value="fp"><span><b>First Person</b><small>Nur Arme + Ego-Sicht</small></span></label>
+    </div>
+    <div id="aFpOpts" hidden>
+      <div class="pick" style="margin-top:8px">
+        <label><input type="radio" name="aFpMode" value="free" checked><span><b>Freihand</b></span></label>
+        <label><input type="radio" name="aFpMode" value="weapon"><span><b>Mit Waffe</b></span></label>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px;gap:16px">
+      <label>Paket alle <input type="number" id="aStep" value="6" min="1" max="120"> Frames</label>
+      <label>FPS <input type="number" id="aFps" value="30" min="1" max="120"></label>
+    </div>
+    <p id="animStatus" class="muted" style="min-height:1.2em;font-size:13px"></p>
+    <div class="row" style="justify-content:flex-end;margin-top:6px">
+      <button value="cancel" formnovalidate id="animCancel">Abbrechen</button>
+      <button class="primary" id="animGo" type="button">Importieren</button>
     </div>
   </form>
 </dialog>
