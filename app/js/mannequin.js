@@ -178,7 +178,7 @@ export function createMannequin(kind = 'tp', def = null) {
         if (!bones[n]) continue;
         const d = c && bones[c] ? W(c).sub(W(n)).normalize() : W(n).sub(W(`${f}_0${i - 1}_${s}`) || W(`hand_${s}`)).normalize();
         const inv = rig.rest[n].wq.clone().invert();
-        let toward = hb.normal.clone().negate(); // Finger krümmen sich zur Handfläche hin
+        let toward = hb.normal.clone(); // Finger krümmen sich zur Handfläche hin (Normale zeigt aus der Handfläche)
         if (f === 'thumb') toward = toward.multiplyScalar(0.6).addScaledVector(hb.along, 0.3).addScaledVector(hb.across, -0.6).normalize();
         const curl = new V3().crossVectors(d, toward).normalize().applyQuaternion(inv);
         const spread = new V3().crossVectors(d, hb.across.clone().negate()).normalize().applyQuaternion(inv);
@@ -370,8 +370,8 @@ export function createMannequin(kind = 'tp', def = null) {
       setHand('r', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
       setHand('l', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
     } else {
-      solveArm('l', P(0.18, 1.5, 0.45), n(0.6, -1, -0.2), n(-0.25, 0.08, 1), n(-1, -0.25, 0));
-      solveArm('r', P(-0.18, 1.5, 0.45), n(-0.6, -1, -0.2), n(0.25, 0.08, 1), n(1, -0.25, 0));
+      solveArm('l', P(0.18, 1.53, 0.43), n(0.6, -1, -0.2), n(-0.2, -0.12, 1), n(-0.45, -1, 0.1));
+      solveArm('r', P(-0.18, 1.53, 0.43), n(-0.6, -1, -0.2), n(0.2, -0.12, 1), n(0.45, -1, 0.1));
       api.applyHandPreset('l', 'relaxed');
       api.applyHandPreset('r', 'relaxed');
     }
