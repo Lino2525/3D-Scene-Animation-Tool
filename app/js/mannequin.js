@@ -299,6 +299,7 @@ export function createMannequin(kind = 'tp', def = null) {
 
     /** Augenposition + Blickrichtung für die Ego-Sicht */
     getEye(pos, quat) {
+      if (armsOnly) { pos.copy(FP_EYE).applyMatrix4(root.matrixWorld); quat.copy(FP_LOOK); return; }
       if (!eye) { pos.set(0, 1.66, 0.09); quat.identity(); return; }
       headBone.updateWorldMatrix(true, false);
       pos.copy(eye.offset).applyMatrix4(headBone.matrixWorld);
@@ -352,26 +353,28 @@ export function createMannequin(kind = 'tp', def = null) {
     alignHand(get, side, along, palm);
   }
   const n = (x, y, z) => new V3(x, y, z).normalize();
-  const P = (x, y, z) => new V3(x * k, y * k, z * k);
-  const WEAPON_POS = P(-0.18, 1.45, 0.36);
-  const WEAPON_ROT = new Q().setFromEuler(new THREE.Euler(0.04, 0.16, 0));
+  // Kamera wie im Spiel (DenskCharacter): fest am Körper, nicht am Kopf.
+  // Schultergelenke 45 cm vor und 45 cm unter dem Auge, Blick geradeaus (+Z).
+  const shL = W('upperarm_l'), shR = W('upperarm_r');
+  const shoulderMid = shL && shR ? shL.clone().add(shR).multiplyScalar(0.5) : new V3(0, 1.42 * k, 0);
+  const FP_EYE = shoulderMid.clone().add(new V3(0, 0.45, -0.45));
+  const FP_LOOK = new Q().setFromAxisAngle(UP, Math.PI); // Kamera schaut entlang −Z, Figur nach +Z
+  /** Punkt im Kamera-Raum (rechts, oben, vorne in Metern) → Welt */
+  const CAM = (r, u, f) => FP_EYE.clone().add(new V3(-r, u, f));
+  const WEAPON_POS = CAM(0.11, -0.19, 0.6);
+  const WEAPON_ROT = new Q().setFromEuler(new THREE.Euler(0.05, 0.1, 0));
   const WD = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);
   const WP = (x, y, z) => WD(x * k, y * k, z * k).add(WEAPON_POS);
   function fpPose(withWeapon) {
-    api.setTPose();
-    // Schultern leicht nach vorne (typische First-Person-Haltung)
-    for (const s of SIDES) {
-      const c = get(`clavicle_${s}`);
-      if (c) setWorldQuat(c, new Q().setFromAxisAngle(UP, DEG(s === 'l' ? -25 : 25)).multiply(c.getWorldQuaternion(new Q())));
-    }
+    api.setTPose(); // Schultern gerade zur Blickrichtung, wie im Spiel
     if (withWeapon) {
       solveArm('r', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), WD(0.45, 0.2, 0.87), WD(1, 0, -0.25).normalize());
       solveArm('l', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), WD(-0.2, 0.1, 1).normalize(), WD(-0.1, 1, 0).normalize());
       setHand('r', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
       setHand('l', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
     } else {
-      solveArm('l', P(0.18, 1.53, 0.43), n(0.6, -1, -0.2), n(-0.2, -0.12, 1), n(-0.45, -1, 0.1));
-      solveArm('r', P(-0.18, 1.53, 0.43), n(-0.6, -1, -0.2), n(0.2, -0.12, 1), n(0.45, -1, 0.1));
+      solveArm('l', CAM(-0.2, -0.085, 0.66), n(0.6, -1, -0.3), n(-0.2, -0.05, 1), n(-0.45, -1, 0.1));
+      solveArm('r', CAM(0.2, -0.085, 0.66), n(-0.6, -1, -0.3), n(0.2, -0.05, 1), n(0.45, -1, 0.1));
       api.applyHandPreset('l', 'relaxed');
       api.applyHandPreset('r', 'relaxed');
     }

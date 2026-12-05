@@ -7,6 +7,8 @@ import { Vector3 } from 'three';
 const VW = () => viewsFor(sync.scene);
 
 const SIZE = 1024;
+// Ego-Ansicht im Spiel-Format 16:9, alle anderen quadratisch
+const dims = (v) => (v === 'ego' ? [1024, 576] : [SIZE, SIZE]);
 const COLORS = ['#e53935', '#1e88e5', '#43a047', '#fb8c00', '#8e24aa', '#222222'];
 const UNDO_LIMIT = 15;
 
@@ -27,7 +29,7 @@ let onion = false;
 let penOnly = localStorage.getItem('penOnly') !== '0';
 let penSeen = false;
 let mirror = 'off';                       // 'off' | 'v' (senkrechte Achse) | 'h' (waagerechte Achse)
-const axis = { v: SIZE / 2, h: SIZE / 2 }; // Position der Spiegelachse in Bildpixeln
+const axis = { v: 0.5, h: 0.5 }; // Position der Spiegelachse (Anteil der Bildbreite/-höhe)
 const axisMoved = { v: false, h: false };
 
 const layers = new Map(); // `${pkgId}:${view}` → Layer
@@ -42,13 +44,23 @@ function getLayer(p, v) {
   let L = layers.get(key);
   if (!L) {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
-    L = { key, pkgId: p.id, view: v, canvas, ctx: canvas.getContext('2d'), undo: [], redo: [],
+    const [W, H] = dims(v);
+    canvas.width = W;
+    canvas.height = H;
+    L = { key, pkgId: p.id, view: v, canvas, W, H, ctx: canvas.getContext('2d'), undo: [], redo: [],
           dirty: false, empty: true, loadedFrom: undefined, timer: null };
     attachPointer(L);
     layers.set(key, L);
   }
   return L;
+}
+
+/** Bild in die Ebene zeichnen; anderes Seitenverhältnis (alte quadratische Ego-Zeichnung) → mittig einpassen */
+function drawFit(L, img) {
+  const a = img.width / img.height, b = L.W / L.H;
+  if (Math.abs(a - b) < 0.01) { L.ctx.drawImage(img, 0, 0, L.W, L.H); return; }
+  const w = a > b ? L.W : L.H * a, h = a > b ? L.W / a : L.H;
+  L.ctx.drawImage(img, (L.W - w) / 2, (L.H - h) / 2, w, h);
 }
 
 /** Lädt die gespeicherte Zeichnung, falls sich der Stand geändert hat und lokal nichts offen ist */
@@ -57,11 +69,11 @@ async function ensureLoaded(L) {
   const src = sync.drawings[`${L.pkgId}_${L.view}`] || null;
   if (L.loadedFrom === src) return;
   const url = await sync.drawingURL(L.pkgId, L.view);
-  L.ctx.clearRect(0, 0, SIZE, SIZE);
+  L.ctx.clearRect(0, 0, L.W, L.H);
   L.empty = true;
   if (url) {
     try {
-      L.ctx.drawImage(await loadImage(url), 0, 0, SIZE, SIZE);
+      drawFit(L, await loadImage(url));
       L.empty = false;
     } catch { /* ignorieren */ }
   }
@@ -103,7 +115,7 @@ sync.addEventListener('change', (e) => {
 
 // ------------------------------------------------------------------ Zeichnen
 function snapshot(L) {
-  L.undo.push(L.ctx.getImageData(0, 0, SIZE, SIZE));
+  L.undo.push(L.ctx.getImageData(0, 0, L.W, L.H));
   if (L.undo.length > UNDO_LIMIT) L.undo.shift();
   L.redo.length = 0;
   updUndo();
@@ -114,7 +126,7 @@ function updUndo() {
 }
 function undo() {
   if (!layer?.undo.length) return;
-  layer.redo.push(layer.ctx.getImageData(0, 0, SIZE, SIZE));
+  layer.redo.push(layer.ctx.getImageData(0, 0, layer.W, layer.H));
   layer.ctx.putImageData(layer.undo.pop(), 0, 0);
   layer.empty = false;
   updUndo();
@@ -122,7 +134,7 @@ function undo() {
 }
 function redo() {
   if (!layer?.redo.length) return;
-  layer.undo.push(layer.ctx.getImageData(0, 0, SIZE, SIZE));
+  layer.undo.push(layer.ctx.getImageData(0, 0, layer.W, layer.H));
   layer.ctx.putImageData(layer.redo.pop(), 0, 0);
   layer.empty = false;
   updUndo();
@@ -135,7 +147,7 @@ function attachPointer(L) {
 
   const pos = (e) => {
     const r = cv.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * SIZE / r.width, y: (e.clientY - r.top) * SIZE / r.height,
+    return { x: (e.clientX - r.left) * L.W / r.width, y: (e.clientY - r.top) * L.H / r.height,
              p: e.pointerType === 'pen' ? (e.pressure || 0.5) : 0.5, pen: e.pointerType === 'pen' };
   };
   const size = () => +$('size').value;
@@ -149,7 +161,7 @@ function attachPointer(L) {
     ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
   };
 
-  const mir = (pt) => (mirror === 'v' ? { ...pt, x: 2 * axis.v - pt.x } : mirror === 'h' ? { ...pt, y: 2 * axis.h - pt.y } : null);
+  const mir = (pt) => (mirror === 'v' ? { ...pt, x: 2 * axis.v * L.W - pt.x } : mirror === 'h' ? { ...pt, y: 2 * axis.h * L.H - pt.y } : null);
   const dot = (pt) => {
     L.ctx.beginPath();
     L.ctx.arc(pt.x, pt.y, width(pt) / 2, 0, Math.PI * 2);
@@ -199,7 +211,7 @@ function attachPointer(L) {
     L.dirty = true;
     const pt = pos(e);
     active = { id: e.pointerId, start: pt, last: pt, lastMid: pt,
-               base: tool === 'line' || tool === 'arrow' ? L.ctx.getImageData(0, 0, SIZE, SIZE) : null };
+               base: tool === 'line' || tool === 'arrow' ? L.ctx.getImageData(0, 0, L.W, L.H) : null };
     if (tool === 'pen' || tool === 'eraser') {
       style(L.ctx);
       dot(pt);
@@ -246,8 +258,12 @@ function attachPointer(L) {
 // ------------------------------------------------------------------ Darstellung
 function fitStage() {
   const wrap = $('wrap');
-  const s = Math.max(100, Math.min(wrap.clientWidth - 20, wrap.clientHeight - 20));
-  $('stage').style.width = $('stage').style.height = s + 'px';
+  const aw = wrap.clientWidth - 20, ah = wrap.clientHeight - 20;
+  const s = Math.max(100, Math.min(aw, ah));
+  const [W, H] = dims(view);
+  const k = Math.max(0.1, Math.min(aw / W, ah / H));
+  $('stage').style.width = Math.round(W * k) + 'px';
+  $('stage').style.height = Math.round(H * k) + 'px';
   $('overview').style.width = (s - 10) + 'px';
 }
 new ResizeObserver(fitStage).observe($('wrap'));
@@ -352,7 +368,7 @@ $('redo').onclick = redo;
 $('clear').onclick = () => {
   if (!layer || layer.empty) return;
   snapshot(layer);
-  layer.ctx.clearRect(0, 0, SIZE, SIZE);
+  layer.ctx.clearRect(0, 0, layer.W, layer.H);
   layer.empty = true;
   scheduleSave(layer);
 };
@@ -374,7 +390,7 @@ async function copyFromPrev() {
   if (!L.empty && !confirm('Hier ist schon etwas gezeichnet. Die Zeichnung aus dem vorherigen Paket wird darübergelegt. Fortfahren?')) return;
   snapshot(L);
   L.ctx.globalCompositeOperation = 'source-over';
-  L.ctx.drawImage(src, 0, 0, SIZE, SIZE);
+  drawFit(L, src);
   L.empty = false;
   scheduleSave(L);
   toast(`Zeichnung aus Paket ${pkgIdx} übernommen (↶ macht es rückgängig)`, 2500);
@@ -401,14 +417,14 @@ function defaultAxis(p, v) {
   if (!axisMoved.v) {
     const [hx, , hz] = pelvisWorld(p.pose);
     const off = { front: hx, back: -hx, left: -hz, right: hz }[v] || 0;
-    axis.v = SIZE / 2 + off * SIZE / framing(sceneKind(sync.scene)).H;
+    axis.v = v === 'ego' ? 0.5 : 0.5 + off / framing(sceneKind(sync.scene)).H;
   }
 }
 function updateGuide() {
   const g = $('guide');
   g.hidden = mirror === 'off' || view === 'all';
   g.className = 'guide ' + mirror;
-  const pct = ((mirror === 'h' ? axis.h : axis.v) / SIZE) * 100;
+  const pct = (mirror === 'h' ? axis.h : axis.v) * 100;
   g.style.setProperty('--pos', pct + '%');
   $('mirror').textContent = MIRROR_LABEL[mirror];
   $('mirror').classList.toggle('active', mirror !== 'off');
@@ -425,8 +441,8 @@ $('mirror').onclick = () => {
   knob.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const r = $('stage').getBoundingClientRect();
-    if (mirror === 'h') { axis.h = Math.min(SIZE, Math.max(0, (e.clientY - r.top) * SIZE / r.height)); axisMoved.h = true; }
-    else { axis.v = Math.min(SIZE, Math.max(0, (e.clientX - r.left) * SIZE / r.width)); axisMoved.v = true; }
+    if (mirror === 'h') { axis.h = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)); axisMoved.h = true; }
+    else { axis.v = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); axisMoved.v = true; }
     updateGuide();
   });
   const stop = () => { drag = false; };
@@ -434,7 +450,7 @@ $('mirror').onclick = () => {
   knob.addEventListener('pointercancel', stop);
   knob.addEventListener('dblclick', () => {
     axisMoved[mirror === 'h' ? 'h' : 'v'] = false;
-    axis.h = SIZE / 2;
+    axis.h = 0.5;
     if (pkg()) defaultAxis(pkg(), view);
     updateGuide();
   });

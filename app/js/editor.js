@@ -4,7 +4,7 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createMannequin, boneLabel, HAND_PRESETS, isHandBone } from './mannequin.js';
 import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
-import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCam, setEgoAspect, updateEgoCam, renderURL } from './views.js';
+import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCams, updateEgoCam, renderEgo, EGO_ASPECT, renderURL } from './views.js';
 import { buildClip, exportGLB } from './anim.js';
 import { exportSceneZip } from './sceneio.js';
 
@@ -55,7 +55,7 @@ if (FP) orbitCam.position.set(1.1, 1.75, 1.6); else orbitCam.position.set(1.8, 1
 const orbit = new OrbitControls(orbitCam, renderer.domElement);
 orbit.target.set(0, FP ? 1.32 : 0.95, FP ? 0.3 : 0);
 // Ego-Sicht (First Person): Kamera sitzt in den Augen der Figur
-const egoMainCam = makeEgoCam();
+const egoMainCams = makeEgoCams(); // Ego wie im Spiel: 16:9, Welt 90°, Arme 70°
 let egoView = false;
 let camera = orbitCam;
 orbit.enableDamping = true;
@@ -73,17 +73,31 @@ tc.addEventListener('dragging-changed', (e) => {
 });
 tc.addEventListener('objectChange', () => { man.root.updateMatrixWorld(true); updateSliders(); });
 
-new ResizeObserver(() => {
+// Ego-Sicht: Bild im Spiel-Format 16:9 mittig im Fenster (schwarze Ränder), sonst volles Fenster
+function layoutViewport() {
   const w = vp.clientWidth, h = vp.clientHeight;
-  renderer.setSize(w, h);
+  const cv = renderer.domElement;
+  if (egoView) {
+    const ew = Math.min(w, h * EGO_ASPECT), eh = ew / EGO_ASPECT;
+    renderer.setSize(Math.round(ew), Math.round(eh));
+    cv.style.position = 'absolute';
+    cv.style.left = Math.round((w - ew) / 2) + 'px';
+    cv.style.top = Math.round((h - eh) / 2) + 'px';
+  } else {
+    renderer.setSize(w, h);
+    cv.style.position = '';
+    cv.style.left = cv.style.top = '';
+  }
   orbitCam.aspect = w / h;
   orbitCam.updateProjectionMatrix();
-  setEgoAspect(egoMainCam, w / h);
-}).observe(vp);
+}
+new ResizeObserver(layoutViewport).observe(vp);
 
 function setEgoView(on) {
   egoView = on;
-  camera = on ? egoMainCam : orbitCam;
+  vp.classList.toggle('ego', on);
+  layoutViewport();
+  camera = on ? egoMainCams.fp : orbitCam;
   tc.camera = camera;
   orbit.enabled = !on;
   grid.visible = !on;
@@ -94,7 +108,8 @@ function setEgoView(on) {
 
 // ------------------------------------------------------------------ 4 Ansichten (live)
 const orthoCams = makeOrthoCams(KIND);
-const egoPreviewCam = makeEgoCam();
+const egoPreviewCams = makeEgoCams();
+const egoParts = { scene, grid, egoFloor, man, key: keyLight, hide: [tcHelper] };
 // Ansichten im 2×2-Raster (Reihenfolge = VIEWS: oben links, oben rechts, unten links, unten rechts)
 const GRID_ORDER = FP ? ['front', 'ego', 'left', 'right'] : ['front', 'back', 'left', 'right'];
 document.querySelectorAll('#orthoWrap .lbl').forEach((el, i) => {
@@ -116,11 +131,20 @@ function renderOrtho() {
     const [x, y] = pos[i];
     orthoRenderer.setViewport(x, y, h, h);
     orthoRenderer.setScissor(x, y, h, h);
-    let cam = orthoCams[key];
-    const ego = key === 'ego';
-    if (ego) { cam = egoPreviewCam; updateEgoCam(cam, man); }
-    grid.visible = !ego;
-    if (egoFloor) egoFloor.visible = ego;
+    if (key === 'ego') {
+      // Zelle weiß füllen, Ego-Bild in 16:9 mittig hinein
+      orthoRenderer.setClearColor(0xffffff, 1);
+      orthoRenderer.clear();
+      const eh = h / EGO_ASPECT, ey = y + (h - eh) / 2;
+      orthoRenderer.setViewport(x, ey, h, eh);
+      orthoRenderer.setScissor(x, ey, h, eh);
+      updateEgoCam(egoPreviewCams, man);
+      renderEgo(orthoRenderer, egoParts, egoPreviewCams);
+      return;
+    }
+    const cam = orthoCams[key];
+    grid.visible = true;
+    if (egoFloor) egoFloor.visible = false;
     lightFor(keyLight, cam);
     orthoRenderer.render(scene, cam);
   });
@@ -581,12 +605,18 @@ window.addEventListener('beforeunload', (e) => {
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (playing && mixer) mixer.update(dt);
-  if (egoView) updateEgoCam(egoMainCam, man); else orbit.update();
-  scene.background = egoView ? BG_VIEW : BG_EDIT;
   tcHelper.visible = !!tc.object;
-  camera.updateMatrixWorld();
-  lightFor(keyLight, camera);
-  renderer.render(scene, camera);
+  if (egoView) {
+    updateEgoCam(egoMainCams, man);
+    scene.background = BG_VIEW;
+    renderEgo(renderer, egoParts, egoMainCams);
+  } else {
+    orbit.update();
+    scene.background = BG_EDIT;
+    camera.updateMatrixWorld();
+    lightFor(keyLight, camera);
+    renderer.render(scene, camera);
+  }
   renderOrtho();
 });
 

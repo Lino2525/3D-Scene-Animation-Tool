@@ -1,6 +1,6 @@
 // Szene als ZIP exportieren (Backup + Bilder + GLB) und ZIPs importieren (auch alte Exporte).
 import { viewsFor, ALL_VIEWS, sceneKind, safeName, uid, loadImage } from './common.js';
-import { renderView, RENDER_SIZE } from './views.js';
+import { renderView } from './views.js';
 import { writeZip, readZip } from './zip.js';
 import { exportGLB } from './anim.js';
 import { newScene } from './store.js';
@@ -8,11 +8,13 @@ import { newScene } from './store.js';
 const folderName = (i, p) => `${String(i + 1).padStart(2, '0')}_${safeName(p.name)}`;
 
 async function composite(renderBlob, drawingBlob) {
+  const r = await loadImage(URL.createObjectURL(renderBlob));
   const c = document.createElement('canvas');
-  c.width = c.height = RENDER_SIZE;
+  c.width = r.width;
+  c.height = r.height;
   const g = c.getContext('2d');
-  g.drawImage(await loadImage(URL.createObjectURL(renderBlob)), 0, 0, RENDER_SIZE, RENDER_SIZE);
-  if (drawingBlob) g.drawImage(await loadImage(URL.createObjectURL(drawingBlob)), 0, 0, RENDER_SIZE, RENDER_SIZE);
+  g.drawImage(r, 0, 0);
+  if (drawingBlob) g.drawImage(await loadImage(URL.createObjectURL(drawingBlob)), 0, 0, c.width, c.height);
   return new Promise((res) => c.toBlob(res, 'image/png'));
 }
 
