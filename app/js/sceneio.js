@@ -68,6 +68,7 @@ export async function importSceneZip(store, file, nameFallback = 'Importierte Sz
   scene.defaultFrames = src.defaultFrames || src.settings?.defaultFrames || 12;
   if (src.perspective) scene.perspective = src.perspective;
   if (src.fpMode) scene.fpMode = src.fpMode;
+  if (src.weapon !== undefined) scene.weapon = src.weapon;
   if (src.skeleton) { scene.skeleton = src.skeleton; scene.poseFormat = src.poseFormat || 2; }
   else delete scene.skeleton; // alte Posen → werden beim Öffnen auf UE5 umgerechnet
 

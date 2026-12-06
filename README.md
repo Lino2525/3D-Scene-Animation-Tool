@@ -36,11 +36,22 @@ Beim Anlegen einer Szene wählst du die Perspektive:
 
 - **Third Person**: ganze Figur, Ansichten Vorne, Hinten, Links, Rechts (wie bisher; alle älteren Szenen sind Third Person)
 - **First Person**: nur Schultern, Ober-/Unterarme und Hände
-  - **Freihand**: beide Hände schweben vor dem Körper
-  - **Mit Waffe**: die Figur hält ein Gewehr (rechte Hand am Griff, linke am Handschutz). Die Waffe hängt an der rechten Hand und bewegt sich mit.
+  - jede Szene startet freihändig; Waffen kommen im Editor dazu (siehe „Waffen“)
   - **🔭 Ego-Sicht** (Taste V) im Editor: Du schaust aus den Augen der Figur, auch beim Abspielen der Pakete. Das Sichtfeld beträgt horizontal 90° wie in Unreal.
   - Beim Zeichnen ersetzt **Ego** die Hinten-Ansicht: Vorne, Links, Rechts, Ego.
   - „Grundpose“ setzt die First-Person-Haltung zurück.
+
+## Waffen (Gewehr, Pistole, Messer)
+
+Die Modelle kommen direkt aus dem Spiel (`DENSK_Waffe_Gewehr.glb`, `_Pistole.glb`, `_Messer.glb`, erzeugt mit `export_tool_weapons.py`). Du lädst sie **einmal** im Pose-Editor über *Waffe → „Dateien …“*. Sie liegen dann im privaten Daten-Speicher unter `weapons/` und nie im öffentlichen Code-Repo.
+
+- **Waffe: keine / Gewehr / Pistole / Messer** (rechte Spalte). Die Wurzel `<Waffe>_GripR` hängt mit Identität an `hand_r`, wie im Spiel.
+- **Hüfthaltung / Zielhaltung wie im Spiel**: Das Modell sitzt an `hold_in_view` vor dem Auge. Beim Zielen liegt `Sight` auf der Blicklinie. Die rechte Hand geht per IK auf `GripR`, die linke auf `GripL`.
+- **Rechte Hand**: Griff (`GripR`), am Lauf (`GripBarrelR`), Wurfgriff (`GripR_Throw`) oder frei. **Linke Hand am Griff (`GripL`)** per Zwei-Knochen-IK in Position und Drehung. Beim Umgreifen bleibt die Waffe, wo sie ist, und die Hand greift um.
+- **Waffe anklicken**: verschieben (W) oder drehen (E). Die tragende Hand und die Hände am Griff folgen. Die **farbigen Kugeln** geben die Ellbogen-Richtung vor (Pol-Punkte, ziehbar).
+- **🔗 Connect** (erscheint, wenn eine Handfläche gewählt ist): Die Waffe hängt starr an dieser Hand, so wie sie gerade zueinander stehen. Drehst du Hand, Unterarm oder Oberarm, geht die Waffe mit. Das gilt immer nur für die gewählte Hand. Nochmal klicken löst die Verbindung, die Waffe bleibt dann stehen.
+- Griffe und Connect werden **pro Paket** gespeichert. Beim Export kommt keine Waffe in die Datei, nur `extras.densk.weapon` und `left_hand` bzw. `right_hand` (ab welcher Zeit welcher Griffpunkt, z. B. `[[0.0,"GripL"],[0.4,"frei"]]`). Connect wird nicht exportiert.
+- Erreicht ein Arm seinen Griffpunkt nicht, zeigt das Tool an, wie viele cm fehlen.
 
 ## UE5-Skelett, Lyra-Animationen importieren
 

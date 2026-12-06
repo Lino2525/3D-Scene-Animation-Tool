@@ -14,14 +14,19 @@ export const VIEWS_FP = [
 ];
 export const ALL_VIEWS = [...VIEWS, VIEWS_FP[3]];
 
-/** 'tp' | 'fp-free' | 'fp-weapon' – alte Szenen ohne Angabe sind Third Person */
+/** 'tp' | 'fp-free' – alte Szenen ohne Angabe sind Third Person. Waffen stehen in scene.weapon. */
 export function sceneKind(scene) {
-  if (scene?.perspective !== 'fp') return 'tp';
-  return scene.fpMode === 'weapon' ? 'fp-weapon' : 'fp-free';
+  return scene?.perspective === 'fp' ? 'fp-free' : 'tp';
+}
+/** Gewählte Waffe der Szene ('Gewehr' …) oder null. Alte Szenen „Mit Waffe“ → Gewehr */
+export function sceneWeapon(scene) {
+  if (!scene) return null;
+  if (scene.weapon !== undefined) return scene.weapon || null;
+  return scene.fpMode === 'weapon' ? 'Gewehr' : null;
 }
 export const isFP = (scene) => sceneKind(scene) !== 'tp';
 export const viewsFor = (scene) => (isFP(scene) ? VIEWS_FP : VIEWS);
-export const KIND_LABEL = { tp: 'Third Person', 'fp-free': 'First Person · Freihand', 'fp-weapon': 'First Person · Waffe' };
+export const KIND_LABEL = { tp: 'Third Person', 'fp-free': 'First Person' };
 
 export const $ = (id) => document.getElementById(id);
 

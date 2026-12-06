@@ -58,6 +58,7 @@
       <div id="sliders"></div>
       <div class="row" style="margin-top:6px">
         <button id="btnResetBone" disabled>Gelenk zurücksetzen</button>
+        <button id="btnConnect" hidden title="Waffe starr mit dieser Handfläche verbinden: dreht/bewegt sich die Hand (oder der Arm), geht die Waffe mit. Nochmal klicken = lösen. Wird nicht exportiert.">🔗 Connect</button>
       </div>
     </section>
 
@@ -66,6 +67,32 @@
       <div class="hand-row" data-side="l"><b>L</b><select></select><input type="range" min="0" max="100" value="0" title="Hand schließen"></div>
       <div class="hand-row" data-side="r"><b>R</b><select></select><input type="range" min="0" max="100" value="0" title="Hand schließen"></div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Vorlage wählen oder Regler = Hand schließen. Einzelne Fingerglieder kannst du direkt anklicken (ranzoomen hilft).</p>
+    </section>
+
+    <section id="weaponPanel">
+      <h3>Waffe</h3>
+      <div class="row">
+        <select id="wpnSel" style="flex:1"><option value="">keine (freihändig)</option></select>
+        <button id="wpnLoad" title="DENSK_Waffe_Gewehr.glb, _Pistole.glb, _Messer.glb aus dem Spiel laden (bleiben im privaten Daten-Speicher)">Dateien …</button>
+        <input type="file" id="wpnFiles" accept=".glb" multiple hidden>
+      </div>
+      <div id="wpnOpts" hidden>
+        <div class="row" style="margin-top:6px">
+          <button id="wpnHip" title="Modell wie im Spiel in Hüfthaltung vors Auge, rechte Hand auf GripR, linke auf GripL">Hüfthaltung wie im Spiel</button>
+          <button id="wpnAim" title="Kimme (Sight) auf die Blicklinie, Abstand wie im Spiel">Zielhaltung wie im Spiel</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label>Rechte Hand <select id="wpnGripR"></select></label>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <label><input type="checkbox" id="wpnGripL"> Linke Hand am Griff (GripL)</label>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <label><input type="checkbox" id="wpnGhost"> Modell halbtransparent</label>
+        </div>
+        <p id="wpnState" class="muted" style="font-size:12px;margin:6px 0 0"></p>
+        <p class="muted" style="font-size:12px;margin:4px 0 0">Waffe anklicken: verschieben (W) / drehen (E), die Hände am Griff folgen. Kugeln = Ellbogen-Richtung, ziehbar. Handfläche wählen → „Connect“.</p>
+      </div>
     </section>
 
     <section>

@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createMannequin, boneLabel, HAND_PRESETS, isHandBone } from './mannequin.js';
-import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
+import { viewsFor, sceneKind, sceneWeapon, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
 import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCams, updateEgoCam, renderEgo, EGO_ASPECT, renderURL } from './views.js';
 import { buildClip, exportUnrealGLB, exportMeta, exportFileName } from './anim.js';
 import { exportSceneZip } from './sceneio.js';
 import { ensureReferenceMesh } from './reference.js';
+import { WEAPON_NAMES, RIGHT_GRIPS, GRIP_LABEL, hasWeapon, loadedWeapons, storeWeaponFiles } from './weapons.js';
 
 const COL_SEL = new THREE.Color(0xff8a3d);
 const COL_HOVER = new THREE.Color(0x9cc8ff);
@@ -45,6 +46,7 @@ const man = createMannequin(KIND, sync.scene.skeleton);
 const PELVIS = man.pelvisName;
 scene.add(man.root);
 man.setDefaultPose();
+man.setWeapon(sceneWeapon(sync.scene));
 
 // ------------------------------------------------------------------ Haupt-Viewport
 const vp = $('viewport');
@@ -74,6 +76,7 @@ tc.addEventListener('dragging-changed', (e) => {
   if (e.value) pushUndo(); else onPoseChanged();
   // nach dem Ziehen: Ziehpunkt wieder genau an Hand/Fuß (falls das Ziel außer Reichweite war)
   if (!e.value && ik && tc.object === ikProxy) { man.bones[ik.end].getWorldPosition(ikProxy.position); ikProxy.updateMatrixWorld(); }
+  if (!e.value && tc.object === weaponProxy) syncWeaponProxy(); // Arm zu kurz? Gizmo zurück an die echte Waffe
 });
 // IK-Ziehpunkt: im Modus „Bewegen“ hängt das Gizmo an Hand bzw. Fuß, Arm/Bein folgen
 const ikProxy = new THREE.Object3D();
@@ -81,10 +84,51 @@ ikProxy.name = 'IK-Ziel';
 scene.add(ikProxy);
 let ik = null; // { side, kind, end }
 tc.addEventListener('objectChange', () => {
-  if (ik && tc.object === ikProxy) man.solveLimbIK(ik.side, ik.kind, ikProxy.position);
-  man.root.updateMatrixWorld(true);
+  if (tc.object === weaponProxy) {
+    weaponProxy.updateMatrixWorld();
+    man.moveWeapon(weaponProxy.matrixWorld.clone());
+  } else if (tc.object === poleMarkers.l || tc.object === poleMarkers.r) {
+    man.setPole(tc.object.userData.side, tc.object.position.toArray());
+  } else {
+    if (ik && tc.object === ikProxy) man.solveLimbIK(ik.side, ik.kind, ikProxy.position);
+    man.root.updateMatrixWorld(true);
+    man.solveGrips(); // Hände am Griff folgen der Waffe
+  }
   updateSliders();
 });
+// Waffe anfassen: Gizmo an einem Stellvertreter, die tragende Hand folgt per IK
+const weaponProxy = new THREE.Object3D();
+weaponProxy.name = 'Waffe-Ziel';
+scene.add(weaponProxy);
+function syncWeaponProxy() {
+  man.weaponMatrix().decompose(weaponProxy.position, weaponProxy.quaternion, weaponProxy.scale);
+  weaponProxy.updateMatrixWorld();
+}
+// Pol-Punkte (Ellbogen-Richtung) für die Hand-IK an der Waffe
+const poleGroup = new THREE.Group();
+scene.add(poleGroup);
+const poleMarkers = {};
+for (const s of ['l', 'r']) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.018, 14, 10),
+    new THREE.MeshBasicMaterial({ color: s === 'l' ? 0x3b6fe0 : 0xe0453b, depthTest: false, transparent: true, opacity: 0.85 }));
+  m.renderOrder = 11;
+  m.userData.side = s;
+  m.visible = false;
+  poleGroup.add(m);
+  poleMarkers[s] = m;
+}
+function updatePoleMarkers() {
+  const st = man.getWeaponState();
+  for (const s of ['l', 'r']) {
+    const m = poleMarkers[s];
+    const on = !!st && (!!st.grips?.[s] || st.anchor === s) && !playing;
+    m.visible = on;
+    if (on && tc.object !== m) {
+      const p = man.ensurePole(s);
+      if (p) m.position.fromArray(p);
+    }
+  }
+}
 
 // Ego-Sicht: Bild im Spiel-Format 16:9 mittig im Fenster (schwarze Ränder), sonst volles Fenster
 function layoutViewport() {
@@ -156,6 +200,7 @@ function renderOrtho() {
   const h = s.x / 2;
   const pos = [[0, h], [h, h], [0, 0], [h, 0]];
   tcHelper.visible = false;
+  poleGroup.visible = false;
   scene.background = BG_VIEW;
   GRID_ORDER.forEach((key, i) => {
     const [x, y] = pos[i];
@@ -182,10 +227,12 @@ function renderOrtho() {
   if (egoFloor) egoFloor.visible = egoView;
   scene.background = egoView ? BG_VIEW : BG_EDIT;
   tcHelper.visible = !!tc.object;
+  poleGroup.visible = true;
 }
 
 // ------------------------------------------------------------------ Auswahl
 let selected = null;
+let special = null; // 'weapon' | 'pole_l' | 'pole_r'
 let hovered = null;
 let mode = 'rotate';
 
@@ -202,11 +249,30 @@ function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObjects(man.pickables, false);
-  return hits.length ? man.boneFromHit(hits[0]) : null;
+  const poles = Object.values(poleMarkers).filter((m) => m.visible);
+  const ph = raycaster.intersectObjects(poles, false);
+  if (ph.length) return 'pole_' + ph[0].object.userData.side; // immer oben (wie gezeichnet)
+  const hits = raycaster.intersectObjects([...man.pickables, ...man.weaponMeshes()], false);
+  if (!hits.length) return null;
+  return hits[0].object.userData.weaponPart ? 'weapon' : man.boneFromHit(hits[0]);
+}
+
+/** Klick-Ergebnis auswählen: Knochen, 'weapon' oder 'pole_l'/'pole_r' */
+function selectHit(h) {
+  if (typeof h === 'string') selectSpecial(h); else select(h);
+}
+function selectSpecial(kind) {
+  selected = null;
+  special = kind;
+  ik = null;
+  attachGizmo();
+  refreshHighlights();
+  buildSliders();
 }
 
 function select(bone) {
+  special = null;
+  man.weapon?.setHighlight(false);
   selected = bone;
   if (bone) {
     tc.setSize(isHandBone(bone.name) ? 0.55 : 0.8);
@@ -224,6 +290,24 @@ function select(bone) {
 /** Gizmo an das gewählte Teil hängen: Drehen → Knochen; Bewegen → Hand/Fuß (IK) oder Becken */
 function attachGizmo() {
   ik = null;
+  man.weapon?.setHighlight(special === 'weapon');
+  if (special === 'weapon') {
+    syncWeaponProxy();
+    tc.setSize(0.7);
+    tc.setSpace($('btnSpace').textContent.includes('global') ? 'world' : 'local');
+    tc.attach(weaponProxy);
+    $('selName').textContent = `${man.weaponName}: ${mode === 'translate' ? 'verschieben' : 'drehen'} (Hände am Griff folgen)`;
+    return;
+  }
+  if (special) {
+    const s = special.slice(-1);
+    tc.setSize(0.5);
+    tc.setSpace('world');
+    tc.attach(poleMarkers[s]);
+    tc.setMode('translate');
+    $('selName').textContent = `Ellbogen-Richtung ${s === 'l' ? 'links' : 'rechts'} (ziehen)`;
+    return;
+  }
   if (!selected) { tc.detach(); return; }
   if (mode === 'translate') {
     const chain = man.ikChain(selected.name);
@@ -245,11 +329,11 @@ function attachGizmo() {
 
 function setMode(m) {
   mode = m;
-  if (m === 'translate' && !selected) selected = man.bones[PELVIS];
+  if (m === 'translate' && !selected && !special) selected = man.bones[PELVIS];
   attachGizmo();
   refreshHighlights();
   buildSliders();
-  tc.setMode(m);
+  tc.setMode(special?.startsWith('pole') ? 'translate' : m);
   $('modeRotate').classList.toggle('active', m === 'rotate');
   $('modeMove').classList.toggle('active', m === 'translate');
 }
@@ -271,17 +355,18 @@ cv.addEventListener('pointermove', (e) => {
 cv.addEventListener('pointerup', (e) => {
   if (!down) return;
   const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-  if (moved < 5 && !down.onGizmo && down.button === 0 && !playing) select(pick(e));
+  if (moved < 5 && !down.onGizmo && down.button === 0 && !playing) selectHit(pick(e));
   down = null;
 });
 let hoverQueued = null;
 cv.addEventListener('pointermove', (e) => {
   if (e.buttons !== 0 || playing) return;
   if (!hoverQueued) requestAnimationFrame(() => {
-    const b = tc.axis !== null ? null : pick(hoverQueued);
+    const h = tc.axis !== null ? null : pick(hoverQueued);
+    const b = h && typeof h !== 'string' ? h : null;
     hoverQueued = null;
     if (b !== hovered) { hovered = b; refreshHighlights(); }
-    cv.style.cursor = b ? 'pointer' : '';
+    cv.style.cursor = h ? 'pointer' : '';
   });
   hoverQueued = e;
 });
@@ -289,7 +374,7 @@ cv.addEventListener('pointerleave', () => { if (hovered) { hovered = null; refre
 // Doppelklick: Kamera auf das Teil zentrieren (praktisch für Finger)
 cv.addEventListener('dblclick', (e) => {
   const b = pick(e);
-  if (!b) return;
+  if (!b || typeof b === 'string') return;
   const p = b.getWorldPosition(new THREE.Vector3());
   if (egoView) return;
   const off = camera.position.clone().sub(orbit.target);
@@ -305,6 +390,7 @@ function buildSliders() {
   const box = $('sliders');
   $('jointName').textContent = selected ? boneLabel(selected.name) : '–';
   $('btnResetBone').disabled = !selected;
+  updateConnectBtn();
   if (!selected) { box.innerHTML = '<p class="muted" style="margin:0">Kein Gelenk gewählt.</p>'; return; }
   box.innerHTML = AXES.map((a) => `
     <div class="slider"><b>${a.toUpperCase()}</b>
@@ -316,6 +402,7 @@ function buildSliders() {
       if (!sliderEditing) { pushUndo(); sliderEditing = true; }
       selected.rotation[inp.dataset.a] = THREE.MathUtils.degToRad(+inp.value || 0);
       man.root.updateMatrixWorld(true);
+      man.solveGrips();
       updateSliders(inp);
     });
     inp.addEventListener('change', () => { sliderEditing = false; onPoseChanged(); });
@@ -386,13 +473,14 @@ function redo() {
 let dirty = false;
 function onPoseChanged() {
   updateSliders();
+  updateWeaponUI();
   updateHandSliders();
   updUndo();
   const cur = currentPkg();
   dirty = !!cur && JSON.stringify(cur.pose) !== JSON.stringify(man.getPose());
   $('btnUpdatePkg').classList.toggle('primary', dirty);
 }
-function poseAction(fn) { pushUndo(); fn(); onPoseChanged(); }
+function poseAction(fn) { pushUndo(); fn(); man.solveGrips(); onPoseChanged(); }
 
 // ------------------------------------------------------------------ Pakete
 let currentId = null;
@@ -537,12 +625,17 @@ function renameScene() {
   renderAll(false);
 }
 
-sync.addEventListener('change', (e) => { if (!e.detail.local) renderAll(false); });
+sync.addEventListener('change', (e) => {
+  if (e.detail.local) return;
+  if (sceneWeapon(S()) !== man.weaponName) { man.setWeapon(sceneWeapon(S())); fillWeaponSelect(); updateWeaponUI(); }
+  renderAll(false);
+});
 
 // ------------------------------------------------------------------ Vorschau + Export
 let playing = false;
 let mixer = null;
 let poseBeforePlay = null;
+let playAction = null, playKeys = [], playKeyIdx = -1;
 const clock = new THREE.Clock();
 
 function startPlay() {
@@ -550,7 +643,13 @@ function startPlay() {
   poseBeforePlay = man.getPose();
   select(null);
   mixer = new THREE.AnimationMixer(man.root);
-  mixer.clipAction(buildClip(man, S().packages, S().fps || 24)).play();
+  playAction = mixer.clipAction(buildClip(man, S().packages, S().fps || 24));
+  playAction.play();
+  // Waffen-Zustand je Paket (Griffe/Connect) springt beim Abspielen an den Paketgrenzen um
+  playKeys = [];
+  let t = 0;
+  for (const p of S().packages.filter((x) => x.pose)) { playKeys.push({ t, w: p.pose.weapon || null }); t += (p.frames || 12) / (S().fps || 24); }
+  playKeyIdx = -1;
   playing = true;
   clock.getDelta();
   $('btnPlay').textContent = '■ Stopp';
@@ -626,6 +725,101 @@ $('btnEgoReset').onclick = resetLook;
 $('kindBadge').textContent = KIND_LABEL[KIND];
 $('btnTPose').onclick = () => poseAction(man.setTPose);
 
+// ------------------------------------------------------------------ Waffe
+function fillWeaponSelect() {
+  const names = [...new Set([...WEAPON_NAMES, ...loadedWeapons()])];
+  const cur = man.weaponName || '';
+  $('wpnSel').innerHTML = '<option value="">keine (freihändig)</option>' + names.map((n) =>
+    `<option value="${esc(n)}"${hasWeapon(n) ? '' : ' disabled'}>${esc(n)}${hasWeapon(n) ? '' : ' (Datei fehlt)'}</option>`).join('');
+  if (cur && !names.includes(cur)) $('wpnSel').insertAdjacentHTML('beforeend', `<option value="${esc(cur)}" disabled>${esc(cur)} (Datei fehlt)</option>`);
+  $('wpnSel').value = cur;
+}
+function updateWeaponUI() {
+  const w = man.weapon, st = man.getWeaponState();
+  $('wpnOpts').hidden = !w;
+  if (document.activeElement !== $('wpnSel')) $('wpnSel').value = man.weaponName || '';
+  updateConnectBtn();
+  if (!w || !st) {
+    $('wpnState').textContent = man.weaponName && !w ? `„${man.weaponName}“: Datei fehlt – über „Dateien …“ laden.` : '';
+    return;
+  }
+  const grips = RIGHT_GRIPS.filter((g) => w.has(g));
+  const connectR = st.anchor === 'r' && !st.grips?.r;
+  $('wpnGripR').innerHTML = grips.map((g) => `<option value="${g}">${GRIP_LABEL[g]} (${g})</option>`).join('') +
+    (connectR ? '<option value="connect">verbunden (Connect)</option>' : '') + '<option value="">frei</option>';
+  $('wpnGripR').value = st.grips?.r || (connectR ? 'connect' : '');
+  $('wpnGripL').disabled = !w.has('GripL');
+  $('wpnGripL').checked = st.grips?.l === 'GripL';
+  $('wpnAim').disabled = !w.has('Sight') || !w.info?.hold_in_view;
+  $('wpnHip').disabled = !w.info?.hold_in_view;
+  const side = { r: 'rechten Hand', l: 'linken Hand' };
+  $('wpnState').textContent = st.anchor
+    ? `Waffe hängt an der ${side[st.anchor]}${st.grips?.[st.anchor] ? ` (${st.grips[st.anchor]})` : ' (Connect)'}.`
+    : 'Waffe steht frei im Raum (keine Hand trägt sie).';
+  const miss = ['l', 'r'].filter((s) => man.gripMiss(s) > 0.005)
+    .map((s) => ` ⚠ ${s === 'l' ? 'Linke' : 'Rechte'} Hand erreicht ${st.grips[s]} nicht (${Math.round(man.gripMiss(s) * 100)} cm zu kurz).`);
+  $('wpnState').textContent += miss.join('');
+}
+function updateConnectBtn() {
+  const b = $('btnConnect');
+  const m = selected && /^hand_([lr])$/.exec(selected.name);
+  b.hidden = !(m && man.weapon);
+  if (b.hidden) return;
+  const on = man.isConnected(m[1]);
+  b.classList.toggle('active', on);
+  b.textContent = on ? '🔗 Verbunden – lösen' : '🔗 Connect';
+}
+$('btnConnect').onclick = () => {
+  const m = selected && /^hand_([lr])$/.exec(selected.name);
+  if (!m) return;
+  let on;
+  poseAction(() => { on = man.toggleConnect(m[1]); });
+  toast(on ? `Waffe folgt jetzt der ${m[1] === 'l' ? 'linken' : 'rechten'} Hand` : 'Waffe gelöst – sie bleibt, wo sie ist');
+};
+$('wpnSel').onchange = () => {
+  const name = $('wpnSel').value || null;
+  if (name && !hasWeapon(name)) { toast('Erst die Waffendatei laden („Dateien …“)'); fillWeaponSelect(); return; }
+  pushUndo();
+  if (special) select(null);
+  man.setWeapon(name);
+  man.weapon?.setGhost($('wpnGhost').checked);
+  sync.change((s) => { s.weapon = name; delete s.fpMode; return s; }, { message: name ? `Waffe: ${name}` : 'Waffe entfernt' });
+  if (name) toast(`${name} in der rechten Hand – „Hüfthaltung wie im Spiel“ setzt die Haltung aus dem Spiel`, 3500);
+  onPoseChanged();
+  renderAll(false);
+};
+$('wpnLoad').onclick = () => $('wpnFiles').click();
+$('wpnFiles').onchange = async (e) => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  try {
+    toast('Lade Waffen …');
+    const names = await storeWeaponFiles(store, files);
+    fillWeaponSelect();
+    toast(`Geladen: ${names.join(', ')}`);
+  } catch (err) { toast('Fehler: ' + err.message, 5000); }
+};
+$('wpnGhost').onchange = () => man.weapon?.setGhost($('wpnGhost').checked);
+function hold(mode) {
+  poseAction(() => {
+    const r = man.holdWeapon(mode);
+    if (!r) { toast(mode === 'aim' ? 'Keine Kimme (Sight) in der Waffendatei' : 'Keine Hüfthaltung in der Waffendatei'); return; }
+    const cm = (v) => Math.round(v * 100);
+    if (r.r > 0.005) toast(`Rechte Hand erreicht GripR nicht (${cm(r.r)} cm zu kurz) – die Waffe sitzt daher näher am Körper als im Spiel`, 6000);
+    else if (r.l > 0.005) toast(`Linke Hand erreicht GripL nicht (${cm(r.l)} cm zu kurz) – der Arm ist zu kurz für diese Haltung`, 6000);
+  });
+}
+$('wpnHip').onclick = () => hold('hip');
+$('wpnAim').onclick = () => hold('aim');
+$('wpnGripR').onchange = () => {
+  const v = $('wpnGripR').value;
+  if (v === 'connect') return;
+  poseAction(() => man.setGrip('r', v || null));
+};
+$('wpnGripL').onchange = () => poseAction(() => man.setGrip('l', $('wpnGripL').checked ? 'GripL' : null));
+fillWeaponSelect();
+
 // Anderes Skelett als das Projekt-Skelett? → Umstellen anbieten
 store.projectSkeleton().then((proj) => {
   const cur = S().skeleton;
@@ -686,7 +880,17 @@ window.addEventListener('beforeunload', (e) => {
 // ------------------------------------------------------------------ Loop
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
-  if (playing && mixer) mixer.update(dt);
+  if (playing && mixer) {
+    mixer.update(dt);
+    if (man.weaponName) {
+      const t = playAction.time;
+      let i = 0;
+      while (i + 1 < playKeys.length && playKeys[i + 1].t <= t) i++;
+      if (i !== playKeyIdx) { playKeyIdx = i; man.setWeaponState(playKeys[i]?.w); }
+    }
+  }
+  man.syncWeapon();
+  updatePoleMarkers();
   tcHelper.visible = !!tc.object;
   if (egoView) {
     updateEgoCam(egoMainCams, man);
@@ -710,4 +914,4 @@ renderAll();
 sync.startPolling();
 
 // für Tests/Debugging
-window.__app = { man, sync, select, setEgoView, camera: () => camera };
+window.__app = { man, sync, select, selectSpecial, setEgoView, camera: () => camera };

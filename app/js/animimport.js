@@ -57,7 +57,7 @@ export async function skeletonFromFile(file) {
 
 /**
  * Eine Datei → eine Szene pro Animation.
- * opts: { skeleton (Ziel-Skelett), perspective, fpMode, step (Frames zwischen Paketen), fps, onProgress }
+ * opts: { skeleton (Ziel-Skelett), perspective, step (Frames zwischen Paketen), fps, onProgress }
  * Rückgabe: [{ scene, info }]
  */
 export async function scenesFromFile(file, opts) {
@@ -142,7 +142,7 @@ export async function scenesFromFile(file, opts) {
 
     const name = opts.name || (clips.length > 1 ? `${base} – ${clip.name || 'Animation'}` : base);
     const persp = opts.perspective || (densk ? (densk.view === 'TP' ? 'tp' : 'fp') : (opts.fallbackPerspective || 'tp'));
-    const scene = newScene(name, persp, opts.fpMode || 'free', opts.skeleton);
+    const scene = newScene(name, persp, null, opts.skeleton);
     scene.fps = fps;
     scene.defaultFrames = keyframeMode ? 12 : step;
     scene.packages = packages;
@@ -152,6 +152,21 @@ export async function scenesFromFile(file, opts) {
         category: fm.category || '', action: fm.action || base, view: densk.view === 'TP' ? 'TP' : 'FP',
         loop: !!densk.loop, purpose: densk.purpose || '',
       };
+      // Waffe + Griffe aus dem eigenen Export (left_hand/right_hand: ab Zeit t an welchem Punkt)
+      if (densk.weapon && densk.weapon !== 'keine') {
+        scene.weapon = densk.weapon;
+        const at = (list, t, def) => {
+          let v = def;
+          for (const [tt, g] of list || []) if (tt <= t + 1e-4) v = g;
+          return v === 'frei' ? null : v;
+        };
+        packages.forEach((p, i) => {
+          const t = times[i] / fps;
+          const r = at(densk.right_hand, t, 'GripR'), l = at(densk.left_hand, t, 'frei');
+          p.pose.weapon = { anchor: r ? 'r' : (l ? 'l' : 'r'), grips: { r, l }, poles: {} };
+          if (!r && !l) p.pose.weapon.grips.r = 'GripR'; // ohne Angabe: wie im Spiel an der rechten Hand
+        });
+      }
     }
     scene.source = { file: file.name, clip: clip.name || '', frames: total, mode: rt.direct ? '1:1' : 'retarget', keyframes: keyframeMode };
     out.push({ scene, info: { direct: rt.direct, frames: total, packages: packages.length, own: !!densk } });
