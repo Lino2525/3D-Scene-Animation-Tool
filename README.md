@@ -72,6 +72,7 @@ Die Figur nutzt das **UE5-Mannequin-Skelett** (`root`, `pelvis`, `spine_01–05`
 
 **Ego-Sicht = Spielkamera:** Auge = Kopfknochen der Ruhepose + (0, −0,026, −0,007) m, Blick geradeaus +Z.
 Arme mit vertikal 43° bei 16:9 (= 70° horizontal), Welt mit 90° horizontal, Bild fest 16:9. „▭ Rahmen“ markiert den Bildausschnitt.
+In der Ego-Sicht siehst du dich mit gedrückter linker Maustaste um, „↺ Sicht zurücksetzen“ stellt den Blick wieder geradeaus. Gespeicherte Ansichten und das Zeichnen nutzen immer den Blick geradeaus.
 
 **„Für Unreal exportieren“** (Editor → Export):
 - GLB nur mit Knochen-Hierarchie und Animationsspuren, ohne Mesh und Materialien
