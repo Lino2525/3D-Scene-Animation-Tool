@@ -7,6 +7,7 @@ import {
   defaultSkeleton, createRig, resetRig, setWorldQuat, setWorldPos, aimBone, alignHand, handBasis, applyTPose,
   SIDES, FINGERS, BONE_LABELS, boneLabel, isHandBone, sideOf, skeletonHeight,
 } from './skeleton.js';
+import { createWeaponInstance } from './weapons.js';
 
 export { BONE_LABELS, boneLabel, isHandBone, sideOf };
 export const BASE_COLOR = new THREE.Color(0xd6d6d6);
@@ -34,7 +35,7 @@ const UP = new V3(0, 1, 0);
 const DEG = THREE.MathUtils.degToRad;
 
 /**
- * kind: 'tp' (ganze Figur), 'fp-free' (First Person, nur Arme), 'fp-weapon' (First Person mit Waffe)
+ * kind: 'tp' (ganze Figur), 'fp-free' (First Person, nur Arme). Waffen kommen per setWeapon() dazu.
  * def:  Skelett-Definition (siehe skeleton.js), Standard = UE5-Mannequin mit bisherigen Proportionen
  */
 export function createMannequin(kind = 'tp', def = null) {
@@ -245,7 +246,8 @@ export function createMannequin(kind = 'tp', def = null) {
     root, mesh, meshes, pickables: meshes, bones, boneList, kind, def, rig,
     realMesh: meshes[0].name !== 'MannequinMesh',
     skeleton: mesh.skeleton,
-    weapon: null,
+    weapon: null,        // Instanz der gewählten Waffe (weapons.js) oder null
+    weaponName: null,
     rest: rig.rest,
     pelvisName: pelvis.name,
 
@@ -286,6 +288,7 @@ export function createMannequin(kind = 'tp', def = null) {
       // ungerundet: unbewegte Knochen bleiben exakt auf der Ruhepose
       const out = { bones: {}, pelvis: pelvis.position.toArray() };
       for (const b of boneList) out.bones[b.name] = b.quaternion.toArray();
+      if (wState) out.weapon = structuredClone(wState);
       return out;
     },
 
@@ -298,6 +301,7 @@ export function createMannequin(kind = 'tp', def = null) {
       }
       if (pose.pelvis) pelvis.position.fromArray(pose.pelvis);
       root.updateMatrixWorld(true);
+      api.setWeaponState(pose.weapon);
     },
 
     setRestPose() { resetRig(rig); root.updateMatrixWorld(true); },
@@ -318,7 +322,7 @@ export function createMannequin(kind = 'tp', def = null) {
     },
 
     setDefaultPose() {
-      if (kind === 'tp') api.setAPose(); else fpPose(kind === 'fp-weapon');
+      if (kind === 'tp') api.setAPose(); else fpPose();
     },
 
     resetBone(name) {
@@ -438,74 +442,217 @@ export function createMannequin(kind = 'tp', def = null) {
   const FP_LOOK = new Q().setFromAxisAngle(UP, Math.PI); // Kamera schaut entlang −Z, Figur nach +Z
   /** Punkt im Kamera-Raum (rechts, oben, vorne in Metern) → Welt */
   const CAM = (r, u, f) => FP_EYE.clone().add(new V3(-r, u, f));
-  const WEAPON_POS = CAM(0.12, -0.2, 0.42);
-  const WEAPON_ROT = new Q().setFromEuler(new THREE.Euler(0.05, 0.1, 0));
-  const WD = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);
-  const WP = (x, y, z) => WD(x * k, y * k, z * k).add(WEAPON_POS);
-  function fpPose(withWeapon) {
+  function fpPose() {
     // nur Arme/Hände ausrichten, Rumpf und Beine bleiben in der Ruhepose
     resetRig(rig);
     applyTPose(get, { legs: false });
     root.updateMatrixWorld(true);
-    if (withWeapon) {
-      solveArm('r', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), WD(0.45, 0.2, 0.87), WD(1, 0, -0.25).normalize());
-      solveArm('l', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), WD(-0.2, 0.1, 1).normalize(), WD(-0.1, 1, 0).normalize());
-      setHand('r', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
-      setHand('l', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
-    } else {
-      solveArm('l', CAM(-0.19, -0.14, 0.55), n(0.6, -1, -0.3), n(-0.2, -0.05, 1), n(-0.45, -1, 0.1));
-      solveArm('r', CAM(0.19, -0.14, 0.55), n(-0.6, -1, -0.3), n(0.2, -0.05, 1), n(0.45, -1, 0.1));
-      api.applyHandPreset('l', 'relaxed');
-      api.applyHandPreset('r', 'relaxed');
-    }
+    solveArm('l', CAM(-0.19, -0.14, 0.55), n(0.6, -1, -0.3), n(-0.2, -0.05, 1), n(-0.45, -1, 0.1));
+    solveArm('r', CAM(0.19, -0.14, 0.55), n(-0.6, -1, -0.3), n(0.2, -0.05, 1), n(0.45, -1, 0.1));
+    api.applyHandPreset('l', 'relaxed');
+    api.applyHandPreset('r', 'relaxed');
     root.updateMatrixWorld(true);
   }
 
-  if (kind === 'fp-weapon' && bones.hand_r) {
-    fpPose(true);
-    const w = createWeapon(k);
-    const hand = bones.hand_r;
-    const world = new THREE.Matrix4().compose(WEAPON_POS, WEAPON_ROT, new V3(1, 1, 1));
-    hand.matrixWorld.clone().invert().multiply(world).decompose(w.position, w.quaternion, w.scale);
-    hand.add(w);
-    api.weapon = w;
-    resetRig(rig);
+  // ---------------------------------------------------------------- Waffe
+  // Zustand je Pose (wird mit der Pose gespeichert, nicht exportiert):
+  //   anchor: 'r' | 'l' | null   – an welcher Hand die Waffe hängt (null = steht frei im Raum)
+  //   grips:  { r, l }           – Griffpunkt je Hand (z. B. 'GripR', 'GripL') oder null = frei
+  //   offset: [px,py,pz,qx,qy,qz,qw] – nur bei „Connect“: Waffe relativ zur Hand, wie beim Verbinden
+  //   world:  [...]              – nur bei anchor = null: Lage der Waffe (Wurzel = GripR)
+  //   poles:  { r, l }           – Pol-Punkte (Ellbogen-Richtung) für die Hand-IK
+  // Anker-Hand mit Griff: Waffe sitzt mit dem Griffpunkt genau auf dem Handknochen (wie im Spiel).
+  // Andere Hand mit Griff: wird per Zwei-Knochen-IK in Position und Drehung auf ihren Griffpunkt gestellt.
+  const M4 = THREE.Matrix4;
+  const ONE = new V3(1, 1, 1);
+  let wState = null;
+  const defaultWeaponState = () => ({ anchor: 'r', grips: { r: 'GripR', l: null }, poles: {} });
+  const toArr = (m) => { const p = new V3(), q = new Q(), sc = new V3(); m.decompose(p, q, sc); return [...p.toArray(), ...q.toArray()]; };
+  const fromArr = (a) => new M4().compose(new V3(a[0], a[1], a[2]), new Q(a[3], a[4], a[5], a[6]).normalize(), ONE);
+  const handM = (side) => { const b = bones[`hand_${side}`]; b.updateWorldMatrix(true, false); return b.matrixWorld.clone(); };
+  const other = (side) => (side === 'r' ? 'l' : 'r');
+  const sock = (g) => (api.weapon && g ? api.weapon.sockets[g] || null : null);
+
+  /** Lage der Waffen-Wurzel (Welt) aus Anker + Griff */
+  function anchorOffset() {
+    if (wState.offset) return fromArr(wState.offset);
+    const g = sock(wState.grips?.[wState.anchor]);
+    return g ? g.clone().invert() : new M4();
   }
+  function weaponWorld() {
+    if (!wState) return new M4();
+    if (wState.anchor && bones[`hand_${wState.anchor}`]) return handM(wState.anchor).multiply(anchorOffset());
+    if (wState.world) return fromArr(wState.world);
+    return bones.hand_r ? handM('r') : new M4();
+  }
+  function syncWeapon() {
+    if (!api.weapon || !wState) return;
+    root.updateMatrixWorld(true);
+    api.weapon.root.matrix.copy(root.matrixWorld.clone().invert().multiply(weaponWorld()));
+    api.weapon.root.updateMatrixWorld(true);
+  }
+  /** Hand per IK in Position UND Drehung auf eine Weltmatrix stellen; pole = Punkt, zu dem der Ellbogen zeigt */
+  function placeHand(side, M, pole) {
+    const up = get(`upperarm_${side}`), lo = get(`lowerarm_${side}`), ha = get(`hand_${side}`);
+    if (!up || !lo || !ha) return;
+    const p = new V3(), q = new Q(), sc = new V3();
+    M.decompose(p, q, sc);
+    root.updateMatrixWorld(true);
+    const poleDir = pole ? new V3().fromArray(pole).sub(up.getWorldPosition(new V3())) : null;
+    solve2(up, lo, ha, p, poleDir, false);
+    setWorldQuat(ha, q);
+    root.updateMatrixWorld(true);
+    return ha.getWorldPosition(new V3()).distanceTo(p); // > 0: Ziel außer Reichweite
+  }
+  const reach = { l: 0, r: 0 };
+  /** Hände mit Griff (außer der Anker-Hand) auf ihre Griffpunkte rechnen */
+  function solveGrips() {
+    if (!api.weapon || !wState) return;
+    syncWeapon();
+    const W = weaponWorld();
+    for (const s of ['r', 'l']) {
+      reach[s] = 0;
+      if (s === wState.anchor) continue;
+      const g = sock(wState.grips?.[s]);
+      if (g) reach[s] = placeHand(s, W.clone().multiply(g), wState.poles?.[s]);
+    }
+    syncWeapon();
+  }
+  /** Hand `side` lässt los: Waffe hängt dann an der anderen Hand (falls am Griff) oder steht frei – ohne zu springen */
+  function release(side, W) {
+    const o = other(side);
+    delete wState.offset;
+    if (sock(wState.grips?.[o])) { wState.anchor = o; delete wState.world; } else { wState.anchor = null; wState.world = toArr(W); }
+  }
+  /** Pol-Punkt aus der aktuellen Ellbogen-Stellung (behält das Aussehen bei) */
+  function polePoint(side) {
+    const S = get(`upperarm_${side}`).getWorldPosition(new V3());
+    const E = get(`lowerarm_${side}`).getWorldPosition(new V3());
+    const H = get(`hand_${side}`).getWorldPosition(new V3());
+    const dir = E.clone().sub(S.clone().add(H).multiplyScalar(0.5));
+    if (dir.lengthSq() < 1e-6) dir.set(side === 'r' ? -0.5 : 0.5, -1, -0.2);
+    return E.addScaledVector(dir.normalize(), 0.25).toArray();
+  }
+  const defaultPole = (side) => get(`upperarm_${side}`).getWorldPosition(new V3()).add(new V3(side === 'r' ? -0.3 : 0.3, -0.45, -0.05)).toArray();
+
+  Object.assign(api, {
+    /** Waffe wählen (Name aus weapons.js) oder null. Lage: Standard = rechte Hand am Griff */
+    setWeapon(name) {
+      name = name || null;
+      if (api.weaponName === name) return;
+      if (api.weapon) root.remove(api.weapon.root);
+      api.weapon = name ? createWeaponInstance(name) : null;
+      api.weaponName = name;
+      if (api.weapon) root.add(api.weapon.root);
+      wState = name ? defaultWeaponState() : null;
+      syncWeapon();
+    },
+    setWeaponState(st) {
+      if (!api.weaponName) { wState = null; return; }
+      wState = st ? structuredClone(st) : defaultWeaponState();
+      wState.grips ||= { r: null, l: null };
+      wState.poles ||= {};
+      syncWeapon();
+    },
+    getWeaponState: () => (wState ? structuredClone(wState) : null),
+    weaponMatrix: () => weaponWorld(),
+    weaponMeshes: () => api.weapon?.meshes || [],
+    syncWeapon,
+    solveGrips,
+
+    /** Griff einer Hand setzen (Socket-Name) oder lösen (null). Die Waffe bleibt dabei, wo sie ist. */
+    setGrip(side, g) {
+      if (!wState) return;
+      const W = weaponWorld();
+      if (g && sock(g)) {
+        if (!wState.poles[side]) wState.poles[side] = polePoint(side);
+        wState.grips[side] = g;
+        placeHand(side, W.clone().multiply(sock(g)), wState.poles[side]);
+        // die rechte Hand am Griff trägt die Waffe (wie im Spiel); links nur, wenn sie ohnehin Anker war
+        if (side === 'r' || wState.anchor === side || !wState.anchor) { wState.anchor = side; delete wState.offset; delete wState.world; }
+      } else {
+        wState.grips[side] = null;
+        if (wState.anchor === side) release(side, W);
+      }
+      solveGrips();
+    },
+
+    /** Connect: Waffe hängt ab jetzt starr an dieser Hand – so, wie sie gerade zueinander stehen. Nochmal = lösen. */
+    toggleConnect(side) {
+      if (!wState || !bones[`hand_${side}`]) return false;
+      const W = weaponWorld();
+      if (wState.anchor === side) {
+        wState.grips[side] = null;
+        release(side, W);
+      } else {
+        wState.anchor = side;
+        wState.grips[side] = null;
+        wState.offset = toArr(handM(side).invert().multiply(W));
+        delete wState.world;
+      }
+      solveGrips();
+      return wState.anchor === side;
+    },
+    isConnected: (side) => !!wState && wState.anchor === side,
+
+    /** Waffe an eine Weltlage bewegen: die tragende Hand folgt per IK, Hände am Griff ebenso */
+    moveWeapon(M) {
+      if (!wState) return;
+      if (wState.anchor) {
+        const s = wState.anchor;
+        placeHand(s, M.clone().multiply(anchorOffset().invert()), wState.poles[s]);
+      } else wState.world = toArr(M);
+      solveGrips();
+    },
+
+    /** Pol-Punkt (Ellbogen-Richtung) einer Hand verschieben */
+    setPole(side, arr) {
+      if (!wState) return;
+      wState.poles[side] = arr;
+      if (wState.anchor === side) placeHand(side, handM(side), arr); // Hand bleibt, nur der Ellbogen dreht
+      solveGrips();
+    },
+    getPole: (side) => wState?.poles?.[side] || null,
+    /** Wie weit eine Hand am Griff ihr Ziel verfehlt (m), weil der Arm zu kurz ist */
+    gripMiss: (side) => reach[side] || 0,
+    ensurePole(side) { if (wState && !wState.poles[side]) wState.poles[side] = polePoint(side); return wState?.poles[side]; },
+
+    /**
+     * Haltung wie im Spiel: 'hip' = Modell an hold_in_view relativ zum Auge,
+     * 'aim' = Kimme (Sight) auf der Blicklinie im Abstand aim_sight_distance_m, X-Achse entlang der Blicklinie.
+     * Danach rechte Hand auf GripR, linke auf GripL (falls vorhanden).
+     */
+    holdWeapon(mode = 'hip') {
+      const w = api.weapon;
+      const hv = w?.info?.hold_in_view;
+      if (!w || !hv) return false;
+      const eyeP = FP_EYE.clone();
+      const rot = new Q().fromArray(hv.rotation).normalize();
+      let modelW = new M4().compose(eyeP.clone().add(new V3().fromArray(hv.translation)), rot, ONE);
+      if (mode === 'aim') {
+        if (!w.sockets.Sight) return false;
+        const sightInModel = w.modelRel.clone().invert().multiply(w.sockets.Sight);
+        const x = new V3().setFromMatrixColumn(modelW.clone().multiply(sightInModel), 0).normalize();
+        const r2 = new Q().setFromUnitVectors(x, new V3(0, 0, 1)).multiply(rot);
+        modelW = new M4().compose(eyeP, r2, ONE);
+        const sp = new V3().setFromMatrixPosition(modelW.clone().multiply(sightInModel));
+        const target = eyeP.clone().add(new V3(0, 0, w.info.aim_sight_distance_m ?? 0.1));
+        modelW.setPosition(eyeP.clone().add(target).sub(sp));
+      }
+      const W = modelW.multiply(w.modelRel.clone().invert());
+      const poles = { r: defaultPole('r'), l: defaultPole('l'), ...(wState?.poles || {}) };
+      wState = { anchor: 'r', grips: { r: 'GripR', l: w.has('GripL') ? 'GripL' : null }, poles };
+      const missR = placeHand('r', W.clone().multiply(w.sockets.GripR), poles.r);
+      if (wState.grips.l) setHand('l', [0.5, 0.55, 0.6, 0.65, 0.7], [0, 0, 0, 0, 0]);
+      setHand('r', [0.7, 0.8, 0.85, 0.85, 0.85], [0, 0, 0, 0, 0]);
+      solveGrips();
+      return { r: missR, l: reach.l };
+    },
+  });
 
   api.setHighlights();
   return api;
 }
-
-/** Schlichtes Gewehr (Ursprung = Griff, +Z = Lauf nach vorne, +Y = oben) */
-function createWeapon(k = 1) {
-  const g = new THREE.Group();
-  g.name = 'Waffe';
-  const light = new THREE.MeshStandardMaterial({ color: 0xe6e6e8, roughness: 0.5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 0.6 });
-  const box = (w, h, l, x, y, z, mat = light, rx = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat);
-    m.position.set(x, y, z);
-    m.rotation.x = rx;
-    g.add(m);
-    return m;
-  };
-  box(0.05, 0.075, 0.34, 0, 0.065, 0.06);                    // Gehäuse
-  box(0.056, 0.062, 0.24, 0, 0.068, 0.33);                   // Handschutz
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.2, 12), dark);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.075, 0.54);
-  g.add(barrel);
-  box(0.04, 0.085, 0.2, 0, 0.045, -0.2);                     // Schaft
-  box(0.045, 0.1, 0.02, 0, 0.04, -0.305, dark);              // Schaftkappe
-  box(0.03, 0.11, 0.05, 0, -0.035, 0.14, dark, 0.15);        // Magazin
-  box(0.032, 0.1, 0.042, 0, -0.03, 0, dark, -0.3);           // Pistolengriff
-  box(0.012, 0.03, 0.012, 0, 0.115, 0.42, dark);             // Korn
-  box(0.03, 0.022, 0.05, 0, 0.113, -0.03, dark);             // Kimme
-  box(0.016, 0.03, 0.06, 0, 0.0, 0.035, dark);               // Abzugsbügel
-  g.scale.setScalar(k);
-  return g;
-}
-
 const CURL = [80, 95, 60];
 /** Twist-Knochen gehören zum Glied davor (upperarm_twist_01_r → upperarm_r) */
 export const posableName = (n) => n.replace(/_twist_0\d/, '');

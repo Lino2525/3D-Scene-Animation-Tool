@@ -48,13 +48,7 @@
       <label><input type="radio" name="persp" value="tp" checked><span><b>Third Person</b><small>Ganze Figur, 4 Ansichten: Vorne, Hinten, Links, Rechts</small></span></label>
       <label><input type="radio" name="persp" value="fp"><span><b>First Person</b><small>Nur Schultern, Arme und Hände + Ego-Sicht</small></span></label>
     </div>
-    <div id="fpOpts" hidden>
-      <p style="margin:14px 0 6px"><b>Hände</b></p>
-      <div class="pick">
-        <label><input type="radio" name="fpMode" value="free" checked><span><b>Freihand</b><small>Beide Hände schweben frei</small></span></label>
-        <label><input type="radio" name="fpMode" value="weapon"><span><b>Mit Waffe</b><small>Hält ein Gewehr (rechte Hand am Griff)</small></span></label>
-      </div>
-    </div>
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Jede Szene startet freihändig. Gewehr, Pistole oder Messer fügst du im Pose-Editor rechts unter „Waffe“ hinzu.</p>
     <p style="margin:16px 0 4px"><b>Startposen aus eigenem Export</b> <span class="muted" style="font-size:12px">(optional)</span></p>
     <input type="file" id="newFromExport" accept=".glb,.gltf" style="width:100%">
     <p class="muted" style="font-size:12px;margin:4px 0 0">Eine mit „Für Unreal exportieren“ erzeugte .glb: Die neue Szene startet mit deren Paketen (Posen, Frames, Loop, Zweck). Die Ansicht FP/TP kommt dann aus der Datei.</p>
@@ -74,12 +68,6 @@
     <div class="pick">
       <label><input type="radio" name="aPersp" value="tp" checked><span><b>Third Person</b><small>Ganze Figur</small></span></label>
       <label><input type="radio" name="aPersp" value="fp"><span><b>First Person</b><small>Nur Arme + Ego-Sicht</small></span></label>
-    </div>
-    <div id="aFpOpts" hidden>
-      <div class="pick" style="margin-top:8px">
-        <label><input type="radio" name="aFpMode" value="free" checked><span><b>Freihand</b></span></label>
-        <label><input type="radio" name="aFpMode" value="weapon"><span><b>Mit Waffe</b></span></label>
-      </div>
     </div>
     <div class="row" style="margin-top:14px;gap:16px">
       <label>Paket alle <input type="number" id="aStep" value="6" min="1" max="120"> Frames</label>

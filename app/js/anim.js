@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { createRig } from './skeleton.js';
-import { sceneKind } from './common.js';
+import { sceneKind, sceneWeapon } from './common.js';
 
 /** Kamera der Ich-Ansicht im Spiel (wird in jede Export-Datei geschrieben) */
 export const DENSK_CAMERA = { eye_from_head_m: [0.0, -0.026, -0.007], vfov_deg: 43.0, aspect: 1.7778 };
@@ -119,6 +119,7 @@ export async function exportUnrealGLB(scene, metaIn = null) {
     tracks.push(new THREE.QuaternionKeyframeTrack(`${b.name}.quaternion`, [0], b.quaternion.toArray()));
   }
 
+  const hands = handTimeline(scene, keys);
   const filename = exportFileName(meta);
   const clip = new THREE.AnimationClip(filename.replace(/\.glb$/, ''), times[times.length - 1] || 0, tracks);
   const glb = await new GLTFExporter().parseAsync(rig.root, { binary: true, animations: [clip], trs: true });
@@ -128,11 +129,37 @@ export async function exportUnrealGLB(scene, metaIn = null) {
     for (const a of json.animations || []) for (const s of a.samplers) s.interpolation = 'LINEAR';
     if (json.animations?.[0]) {
       json.animations[0].extras = {
-        densk: { view: meta.view === 'TP' ? 'TP' : 'FP', loop: !!meta.loop, purpose: meta.purpose || '', camera: DENSK_CAMERA },
+        densk: { view: meta.view === 'TP' ? 'TP' : 'FP', loop: !!meta.loop, purpose: meta.purpose || '', camera: DENSK_CAMERA, ...hands },
       };
     }
   });
   return { buffer, filename, info: { keys: times.length, duration: times[times.length - 1] || 0, tracks: tracks.length, bones: moved } };
+}
+
+/**
+ * Waffe + Griffe je Schlüssel für extras.densk (die Waffe selbst wird nicht exportiert, „Connect“ auch nicht):
+ * { weapon: 'Gewehr' | 'keine', left_hand: [[t, 'GripL' | 'frei'], …], right_hand: […] (nur bei Sondergriffen) }
+ * Einträge nur, wenn sich der Griff ändert.
+ */
+export function handTimeline(scene, keys) {
+  const weapon = sceneWeapon(scene);
+  if (!weapon) return { weapon: 'keine' };
+  const state = (pose, side) => {
+    const w = pose.weapon || { anchor: 'r', grips: { r: 'GripR', l: null } };
+    return w.grips?.[side] || 'frei';
+  };
+  const timeline = (side) => {
+    const out = [];
+    for (const k of keys) {
+      const v = state(k.pose, side);
+      if (!out.length || out[out.length - 1][1] !== v) out.push([Math.round(k.t * 1e4) / 1e4, v]);
+    }
+    return out;
+  };
+  const res = { weapon, left_hand: timeline('l') };
+  const right = timeline('r');
+  if (right.some(([, v]) => v !== 'GripR')) res.right_hand = right;
+  return res;
 }
 
 /** JSON-Teil einer GLB ändern und neu zusammensetzen */

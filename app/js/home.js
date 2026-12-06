@@ -42,7 +42,7 @@ async function load() {
       s.scene = upgrade.upgradeScene(s.scene, await store.projectSkeleton());
     }
     const first = s.scene.packages?.find((p) => p.pose);
-    if (first && s.scene.perspective === 'fp') await ensureReferenceMesh(store, s.scene.skeleton);
+    if (first) await ensureReferenceMesh(store, s.scene.skeleton);
     const img = document.querySelector(`[data-thumb="${s.id}"]`);
     if (first && img) renderURL(first.pose, sceneKind(s.scene) === 'tp' ? 'front' : 'ego', 320, s.scene).then((u) => { img.src = u; });
   }
@@ -66,24 +66,22 @@ async function act(btn) {
 
 const dlg = $('newDlg');
 const radio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
-document.querySelectorAll('input[name=persp]').forEach((r) => r.addEventListener('change', () => { $('fpOpts').hidden = radio('persp') !== 'fp'; }));
 $('btnNew').onclick = () => { $('newName').value = ''; $('newFromExport').value = ''; $('newStatus').textContent = ''; dlg.showModal(); $('newName').focus(); };
 dlg.addEventListener('close', async () => {
   if (dlg.returnValue !== 'ok') return;
   const name = $('newName').value.trim() || `Szene ${new Date().toLocaleDateString('de-DE')}`;
   const persp = radio('persp');
-  const fpMode = radio('fpMode');
   $('btnNew').disabled = true;
   try {
     const id = uid();
     const skel = await store.projectSkeleton();
     const file = $('newFromExport').files[0];
-    let scene = newScene(name, persp, fpMode, skel);
+    let scene = newScene(name, persp, null, skel);
     if (file) {
       // Neue Szene mit den Paketen aus einem eigenen Export beginnen
       $('status').textContent = `Lese ${file.name} …`;
       const { scenesFromFile } = await import('./animimport.js');
-      const [r] = await scenesFromFile(file, { skeleton: skel, keyframes: true, fallbackPerspective: persp, fpMode,
+      const [r] = await scenesFromFile(file, { skeleton: skel, keyframes: true, fallbackPerspective: persp,
         name: $('newName').value.trim() || undefined });
       scene = r.scene;
     }
@@ -150,7 +148,6 @@ showSkeleton().catch(() => {});
 // ------------------------------------------------------------------ Animation importieren
 const animDlg = $('animDlg');
 const aRadio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
-document.querySelectorAll('input[name=aPersp]').forEach((r) => r.addEventListener('change', () => { $('aFpOpts').hidden = aRadio('aPersp') !== 'fp'; }));
 $('btnAnim').onclick = () => { $('animStatus').textContent = ''; $('animGo').disabled = false; animDlg.showModal(); };
 $('animGo').onclick = async () => {
   const files = [...$('animFiles').files];
@@ -162,7 +159,7 @@ $('animGo').onclick = async () => {
     const { scenesFromFile } = await import('./animimport.js');
     const skeleton = await store.projectSkeleton();
     const opts = {
-      skeleton, perspective: aRadio('aPersp'), fpMode: aRadio('aFpMode'),
+      skeleton, perspective: aRadio('aPersp'),
       step: +$('aStep').value || 6, fps: +$('aFps').value || 30,
       onProgress: (t) => { st.textContent = t; },
     };

@@ -350,6 +350,24 @@ export class Store {
     return sha ? this.backend.readBlob(sha) : null;
   }
 
+  /** Pfade aller Dateien unter einem Präfix (z. B. 'weapons/') */
+  async listFiles(prefix) {
+    const snap = await this.backend.snapshot();
+    return [...snap.entries.keys()].filter((p) => p.startsWith(prefix));
+  }
+
+  /** Dateien schreiben/löschen. changes: [{ path, data: Uint8Array | null }] */
+  async putFiles(changes, message) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const snap = await this.backend.snapshot();
+      try { await this.backend.commit(snap, changes, message); return; } catch (e) {
+        if (e instanceof Conflict) { await sleep(300); continue; }
+        throw e;
+      }
+    }
+    throw new StoreError('Zu viele gleichzeitige Änderungen – bitte nochmal versuchen');
+  }
+
   /**
    * def = null → zurück zum Standard. meshBytes (optional): die Referenzdatei selbst (GLB),
    * damit das Tool die echten Meshes (z. B. Ich-Arme) anzeigen kann. Bleibt im privaten Daten-Repo.
@@ -522,9 +540,9 @@ export class SceneSync extends EventTarget {
   pkg(id) { return this.scene?.packages.find((p) => p.id === id) || null; }
 }
 
-export function newScene(name, perspective = 'tp', fpMode = 'free', skeleton = null) {
+/** Neue Szene – startet immer freihändig; Waffen kommen im Editor dazu (scene.weapon) */
+export function newScene(name, perspective = 'tp', _unused = null, skeleton = null) {
   const s = { version: 3, name, perspective, fps: 24, defaultFrames: 12, packages: [], created: Date.now(), updated: Date.now(), poseFormat: 2 };
   if (skeleton) s.skeleton = skeleton;
-  if (perspective === 'fp') s.fpMode = fpMode;
   return s;
 }

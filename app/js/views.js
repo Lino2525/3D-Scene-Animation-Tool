@@ -4,7 +4,7 @@
 //   First Person: Vorne, Links, Rechts (orthografisch, eng um die Arme) + Ego (aus den Augen)
 import * as THREE from 'three';
 import { createMannequin } from './mannequin.js';
-import { sceneKind } from './common.js';
+import { sceneKind, sceneWeapon } from './common.js';
 import { skeletonKey } from './skeleton.js';
 
 export const RENDER_SIZE = 1024;
@@ -161,7 +161,8 @@ const MAX_CACHE = 240;
 export function renderView(pose, view, size = RENDER_SIZE, scene = null) {
   const kind = sceneKind(scene);
   const def = scene?.skeleton || null;
-  const key = `${kind}|${skeletonKey(def)}|${size}|${view}|${JSON.stringify(pose)}`;
+  const weapon = sceneWeapon(scene);
+  const key = `${kind}|${skeletonKey(def)}|${weapon}|${size}|${view}|${JSON.stringify(pose)}`;
   if (cache.has(key)) {
     const v = cache.get(key);
     cache.delete(key);
@@ -171,6 +172,7 @@ export function renderView(pose, view, size = RENDER_SIZE, scene = null) {
   const p = (chain = chain.then(async () => {
     const c = ctx(kind, def);
     renderer.setSize(size, Math.round(size / viewAspect(view)), false);
+    c.man.setWeapon(weapon);
     c.man.setPose(pose);
     if (view === 'ego') {
       updateEgoCam(c.ego, c.man);
