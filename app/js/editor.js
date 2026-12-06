@@ -72,8 +72,19 @@ scene.add(tcHelper);
 tc.addEventListener('dragging-changed', (e) => {
   orbit.enabled = !e.value;
   if (e.value) pushUndo(); else onPoseChanged();
+  // nach dem Ziehen: Ziehpunkt wieder genau an Hand/Fuß (falls das Ziel außer Reichweite war)
+  if (!e.value && ik && tc.object === ikProxy) { man.bones[ik.end].getWorldPosition(ikProxy.position); ikProxy.updateMatrixWorld(); }
 });
-tc.addEventListener('objectChange', () => { man.root.updateMatrixWorld(true); updateSliders(); });
+// IK-Ziehpunkt: im Modus „Bewegen“ hängt das Gizmo an Hand bzw. Fuß, Arm/Bein folgen
+const ikProxy = new THREE.Object3D();
+ikProxy.name = 'IK-Ziel';
+scene.add(ikProxy);
+let ik = null; // { side, kind, end }
+tc.addEventListener('objectChange', () => {
+  if (ik && tc.object === ikProxy) man.solveLimbIK(ik.side, ik.kind, ikProxy.position);
+  man.root.updateMatrixWorld(true);
+  updateSliders();
+});
 
 // Ego-Sicht: Bild im Spiel-Format 16:9 mittig im Fenster (schwarze Ränder), sonst volles Fenster
 function layoutViewport() {
@@ -181,26 +192,46 @@ function pick(e) {
 function select(bone) {
   selected = bone;
   if (bone) {
-    if (mode === 'translate' && bone.name !== PELVIS) setMode('rotate');
-    tc.attach(bone);
     tc.setSize(isHandBone(bone.name) ? 0.55 : 0.8);
+    if (mode === 'translate' && bone.name !== PELVIS && !man.ikChain(bone.name)) { setMode('rotate'); return; }
+    attachGizmo();
   } else {
+    ik = null;
     tc.detach();
+    $('selName').textContent = 'Klicke auf ein Körperteil';
   }
-  $('selName').textContent = bone ? boneLabel(bone.name) : 'Klicke auf ein Körperteil';
   refreshHighlights();
   buildSliders();
 }
 
+/** Gizmo an das gewählte Teil hängen: Drehen → Knochen; Bewegen → Hand/Fuß (IK) oder Becken */
+function attachGizmo() {
+  ik = null;
+  if (!selected) { tc.detach(); return; }
+  if (mode === 'translate') {
+    const chain = man.ikChain(selected.name);
+    if (chain) {
+      ik = chain;
+      man.bones[chain.end].getWorldPosition(ikProxy.position);
+      ikProxy.updateMatrixWorld();
+      tc.setSpace('world');
+      tc.attach(ikProxy);
+      $('selName').textContent = `${boneLabel(chain.end)} ziehen (Arm/Bein folgt)`;
+      return;
+    }
+    if (selected.name !== PELVIS) selected = man.bones[PELVIS];
+  }
+  tc.setSpace($('btnSpace').textContent.includes('global') ? 'world' : 'local');
+  tc.attach(selected);
+  $('selName').textContent = boneLabel(selected.name);
+}
+
 function setMode(m) {
   mode = m;
-  if (m === 'translate' && selected?.name !== PELVIS) {
-    selected = man.bones[PELVIS];
-    tc.attach(selected);
-    $('selName').textContent = boneLabel(PELVIS);
-    refreshHighlights();
-    buildSliders();
-  }
+  if (m === 'translate' && !selected) selected = man.bones[PELVIS];
+  attachGizmo();
+  refreshHighlights();
+  buildSliders();
   tc.setMode(m);
   $('modeRotate').classList.toggle('active', m === 'rotate');
   $('modeMove').classList.toggle('active', m === 'translate');
@@ -651,4 +682,4 @@ renderAll();
 sync.startPolling();
 
 // für Tests/Debugging
-window.__app = { man, sync, select, setEgoView };
+window.__app = { man, sync, select, setEgoView, camera: () => camera };

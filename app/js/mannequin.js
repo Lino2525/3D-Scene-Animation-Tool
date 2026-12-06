@@ -249,13 +249,32 @@ export function createMannequin(kind = 'tp', def = null) {
     rest: rig.rest,
     pelvisName: pelvis.name,
 
-    boneFromHit(hit) { return hit.object.skeleton.bones[hit.object.userData.dom[hit.face.a]]; },
+    /** Getroffener Knochen; Twist-Knochen zählen zu ihrem Glied (Oberarm, Unterarm, Ober-/Unterschenkel) */
+    boneFromHit(hit) {
+      const b = hit.object.skeleton.bones[hit.object.userData.dom[hit.face.a]];
+      return bones[posableName(b.name)] || b;
+    },
+
+    /** Zu welcher IK-Kette gehört ein Knochen? → { side, kind: 'arm' | 'leg', end } oder null */
+    ikChain(name) {
+      const s = sideOf(name);
+      if (!s) return null;
+      if (/^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)_/.test(posableName(name))) return bones[`hand_${s}`] ? { side: s, kind: 'arm', end: `hand_${s}` } : null;
+      if (/^(thigh|calf|foot|ball)_/.test(posableName(name))) return bones[`foot_${s}`] ? { side: s, kind: 'leg', end: `foot_${s}` } : null;
+      return null;
+    },
+
+    /** Hand/Fuß an eine Weltposition ziehen; Ober-/Unterarm (bzw. -schenkel) folgen, Ellbogen/Knie behalten ihre Richtung */
+    solveLimbIK(side, kind, target) {
+      const [u, m, e] = kind === 'leg' ? ['thigh', 'calf', 'foot'] : ['upperarm', 'lowerarm', 'hand'];
+      solve2(get(`${u}_${side}`), get(`${m}_${side}`), get(`${e}_${side}`), target, null, true, kind === 'leg' ? new V3(0, 0, 1) : new V3(0, -1, -0.3));
+    },
 
     setHighlights(map = {}) {
       for (const m of meshes) {
         const c = m.geometry.attributes.color, dom = m.userData.dom, sb = m.skeleton.bones;
         for (let i = 0; i < c.count; i++) {
-          const col = map[sb[dom[i]].name] || BASE_COLOR;
+          const col = map[posableName(sb[dom[i]].name)] || BASE_COLOR;
           c.setXYZ(i, col.r, col.g, col.b);
         }
         c.needsUpdate = true;
@@ -380,9 +399,21 @@ export function createMannequin(kind = 'tp', def = null) {
   // ---------------------------------------------------------------- First Person
   /** 2-Knochen-IK: Handgelenk an target, Ellbogen Richtung pole, Hand nach along/palm ausrichten */
   function solveArm(side, target, pole, along, palm) {
-    const arm = get(`upperarm_${side}`), fore = get(`lowerarm_${side}`), hand = get(`hand_${side}`);
+    solve2(get(`upperarm_${side}`), get(`lowerarm_${side}`), get(`hand_${side}`), target, pole, false);
+    alignHand(get, side, along, palm);
+  }
+  /** 2-Knochen-IK. pole = Richtung, in die das Mittelgelenk zeigt (null = aktuelle Richtung beibehalten) */
+  function solve2(arm, fore, hand, target, pole, keepEndRotation, fallbackPole = new V3(0, -1, -0.3)) {
     if (!arm || !fore || !hand) return;
     root.updateMatrixWorld(true);
+    const endRot = keepEndRotation ? hand.getWorldQuaternion(new Q()) : null;
+    if (!pole) {
+      const s0 = arm.getWorldPosition(new V3()), e0 = fore.getWorldPosition(new V3()), h0 = hand.getWorldPosition(new V3());
+      const line = h0.clone().sub(s0).normalize();
+      pole = e0.clone().sub(s0);
+      pole.addScaledVector(line, -pole.dot(line));
+      if (pole.lengthSq() < 1e-6) pole = fallbackPole.clone(); // gestreckt: Ellbogen nach unten, Knie nach vorne
+    }
     const S = arm.getWorldPosition(new V3());
     const a = fore.getWorldPosition(new V3()).distanceTo(S);
     const b = hand.getWorldPosition(new V3()).distanceTo(fore.getWorldPosition(new V3()));
@@ -396,7 +427,8 @@ export function createMannequin(kind = 'tp', def = null) {
     const T = S.clone().addScaledVector(dir, d);
     aimBone(arm, fore, E.clone().sub(S));
     aimBone(fore, hand, T.clone().sub(E));
-    alignHand(get, side, along, palm);
+    if (endRot) setWorldQuat(hand, endRot);
+    root.updateMatrixWorld(true);
   }
   const n = (x, y, z) => new V3(x, y, z).normalize();
   // Kamera wie im Spiel (DENSK): Auge = Kopfknochen der Ruhepose + (0, −2,6 cm, −0,7 cm),
@@ -475,6 +507,8 @@ function createWeapon(k = 1) {
 }
 
 const CURL = [80, 95, 60];
+/** Twist-Knochen gehören zum Glied davor (upperarm_twist_01_r → upperarm_r) */
+export const posableName = (n) => n.replace(/_twist_0\d/, '');
 const THUMB_CURL = [22, 40, 45];
 
 // Reihenfolge: Daumen, Zeige-, Mittel-, Ring-, kleiner Finger. curl 0..1, spread in Grad
