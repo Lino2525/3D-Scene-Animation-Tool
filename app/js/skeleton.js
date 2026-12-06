@@ -246,8 +246,17 @@ export function skeletonFromObject(obj, name = 'Importiertes Skelett') {
       if (!bindWorld.has(b)) bindWorld.set(b, o.skeleton.boneInverses[i].clone().invert());
     });
   });
-  const raw = [];
+  let raw = [];
   obj.traverse((o) => { if (o.isBone) raw.push(o); });
+  if (raw.length < 5) {
+    // Reine Animations-Datei ohne Mesh (z. B. der eigene Unreal-Export): Knoten mit Knochennamen sind das Skelett
+    const nodes = [];
+    obj.traverse((o) => { if (o !== obj && !o.isMesh && !o.isCamera && !o.isLight && o.name) nodes.push(o); });
+    if (nodes.some((o) => toUEName(o.name) === 'pelvis')) {
+      nodes.forEach((o) => { o.isBone = true; });
+      raw = nodes;
+    }
+  }
   if (raw.length < 5) throw new Error('In der Datei wurde kein Skelett gefunden');
   const W = new Map();
   for (const b of raw) W.set(b, bindWorld.get(b) || b.matrixWorld.clone());

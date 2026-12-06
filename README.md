@@ -81,6 +81,8 @@ In der Ego-Sicht siehst du dich mit gedrückter linker Maustaste um, „↺ Sich
 - `animations[0].extras.densk = { view, loop, purpose, camera: { eye_from_head_m, vfov_deg: 43.0, aspect: 1.7778 } }`
 - Dateiname: `Kategorie_Aktion_Ansicht_Loop|Einmal.glb` (Umlaute werden umgeschrieben)
 
+**Eigenen Export wieder laden:** „+ Neue Szene“ → „Startposen aus eigenem Export“ → die `.glb` wählen. Die neue Szene startet mit genau diesen Paketen (Posen, Frames, Kategorie/Aktion, Loop, Zweck; FP/TP aus der Datei). „Animation importieren“ erkennt eigene Exporte ebenfalls und macht aus jedem Keyframe ein Paket.
+
 ## Pose-Editor
 
 | Aktion | Bedienung |

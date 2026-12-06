@@ -55,7 +55,11 @@
         <label><input type="radio" name="fpMode" value="weapon"><span><b>Mit Waffe</b><small>Hält ein Gewehr (rechte Hand am Griff)</small></span></label>
       </div>
     </div>
-    <div class="row" style="justify-content:flex-end;margin-top:18px">
+    <p style="margin:16px 0 4px"><b>Startposen aus eigenem Export</b> <span class="muted" style="font-size:12px">(optional)</span></p>
+    <input type="file" id="newFromExport" accept=".glb,.gltf" style="width:100%">
+    <p class="muted" style="font-size:12px;margin:4px 0 0">Eine mit „Für Unreal exportieren“ erzeugte .glb: Die neue Szene startet mit deren Paketen (Posen, Frames, Loop, Zweck). Die Ansicht FP/TP kommt dann aus der Datei.</p>
+    <p id="newStatus" class="muted" style="font-size:13px;min-height:1.2em"></p>
+    <div class="row" style="justify-content:flex-end;margin-top:6px">
       <button value="cancel" formnovalidate>Abbrechen</button>
       <button class="primary" value="ok" id="btnCreate">Anlegen</button>
     </div>
