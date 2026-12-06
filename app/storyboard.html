@@ -30,6 +30,7 @@ import { viewsFor, $, esc, param, download, safeName, toast } from './js/common.
 import { requireStore, SceneSync } from './js/store.js';
 import { renderURL } from './js/views.js';
 import { exportSceneZip } from './js/sceneio.js';
+import { ensureReferenceMesh } from './js/reference.js';
 
 const sceneId = param('scene');
 if (!sceneId) location.href = 'index.html';
@@ -75,7 +76,7 @@ $('btnZip').onclick = async () => {
   b.disabled = false;
 };
 sync.addEventListener('change', (e) => { if (e.detail.remote) render(); });
-sync.load().then(() => { render(); sync.startPolling(); }).catch((e) => toast('Fehler: ' + e.message, 5000));
+sync.load().then(async () => { await ensureReferenceMesh(sync.store, sync.scene.skeleton); render(); sync.startPolling(); }).catch((e) => toast('Fehler: ' + e.message, 5000));
 </script>
 </body>
 </html>

@@ -5,8 +5,9 @@ import { createMannequin, boneLabel, HAND_PRESETS, isHandBone } from './mannequi
 import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
 import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCams, updateEgoCam, renderEgo, EGO_ASPECT, renderURL } from './views.js';
-import { buildClip, exportGLB } from './anim.js';
+import { buildClip, exportUnrealGLB, exportMeta, exportFileName } from './anim.js';
 import { exportSceneZip } from './sceneio.js';
+import { ensureReferenceMesh } from './reference.js';
 
 const COL_SEL = new THREE.Color(0xff8a3d);
 const COL_HOVER = new THREE.Color(0x9cc8ff);
@@ -28,6 +29,7 @@ try {
   if (e.status === 404) setTimeout(() => { location.href = 'index.html'; }, 2000);
   throw e;
 }
+await ensureReferenceMesh(store, sync.scene.skeleton); // echte Ich-Arme aus der Referenzdatei
 const KIND = sceneKind(sync.scene);
 const FP = KIND !== 'tp';
 const VIEWS = viewsFor(sync.scene);
@@ -172,7 +174,7 @@ function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObject(man.mesh, false);
+  const hits = raycaster.intersectObjects(man.pickables, false);
   return hits.length ? man.boneFromHit(hits[0]) : null;
 }
 
@@ -506,14 +508,34 @@ function stopPlay() {
   $('btnPlay').textContent = '▶ Vorschau abspielen';
 }
 
-async function doExportGLB() {
-  if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
-  try {
-    const glb = await exportGLB(S().packages, S().fps || 24, S().name, KIND, S().skeleton);
-    download(new Blob([glb], { type: 'model/gltf-binary' }), `${safeName(S().name)}.glb`);
-    toast('GLB exportiert');
-  } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
+// Export-Dialog: Angaben werden in der Szene gemerkt
+const expDlg = $('expDlg');
+function readMeta() {
+  return { category: $('exCat').value.trim(), action: $('exAct').value.trim(), view: $('exView').value,
+           loop: $('exLoop').value === '1', purpose: $('exPurpose').value.trim() };
 }
+const updExName = () => { $('exName').textContent = exportFileName(readMeta()); };
+['exCat', 'exAct', 'exView', 'exLoop', 'exPurpose'].forEach((id) => $(id).addEventListener('input', updExName));
+function doExportGLB() {
+  if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
+  const m = exportMeta(S());
+  $('exCat').value = m.category; $('exAct').value = m.action; $('exView').value = m.view;
+  $('exLoop').value = m.loop ? '1' : '0'; $('exPurpose').value = m.purpose;
+  $('exInfo').textContent = '';
+  updExName();
+  expDlg.showModal();
+}
+$('exGo').onclick = async () => {
+  const meta = readMeta();
+  sync.change((s) => { s.export = meta; return s; }, { message: 'Export-Angaben' });
+  try {
+    const { buffer, filename, info } = await exportUnrealGLB(S(), meta);
+    download(new Blob([buffer], { type: 'model/gltf-binary' }), filename);
+    $('exInfo').textContent = `${filename}: ${info.keys} Schlüssel, ${info.duration.toFixed(2)} s, ${info.tracks} Spuren`;
+    toast(`${filename} exportiert`);
+    setTimeout(() => expDlg.close(), 900);
+  } catch (e) { $('exInfo').textContent = 'Fehler: ' + e.message; }
+};
 
 async function doExportZip() {
   const b = $('btnZip');
@@ -540,6 +562,8 @@ $('btnResetBone').onclick = () => selected && poseAction(() => man.resetBone(sel
 $('btnAPose').onclick = () => poseAction(man.setDefaultPose);
 if (FP) $('btnAPose').textContent = 'Grundpose';
 $('btnEgo').hidden = !FP;
+$('btnFrame').hidden = !FP;
+$('btnFrame').onclick = () => { vp.classList.toggle('frame'); $('btnFrame').classList.toggle('active', vp.classList.contains('frame')); };
 $('btnEgo').onclick = () => setEgoView(!egoView);
 $('kindBadge').textContent = KIND_LABEL[KIND];
 $('btnTPose').onclick = () => poseAction(man.setTPose);

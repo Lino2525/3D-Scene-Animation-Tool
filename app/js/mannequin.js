@@ -10,6 +10,24 @@ import {
 
 export { BONE_LABELS, boneLabel, isHandBone, sideOf };
 export const BASE_COLOR = new THREE.Color(0xd6d6d6);
+
+// Echte Meshes aus der Referenzdatei (z. B. Ich-Arme aus Unreal), je Skelett-ID
+const REF_MESHES = new Map();
+/** object = geladene glTF-Szene mit SkinnedMesh(es) auf demselben Skelett */
+export function registerReferenceMesh(skeletonId, object) { REF_MESHES.set(skeletonId, object); }
+export const hasReferenceMesh = (skeletonId) => REF_MESHES.has(skeletonId);
+
+/** Für jeden Vertex den Knochen mit dem größten Gewicht (für Auswahl + Hervorhebung) */
+function dominantJoints(geo) {
+  const si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+  const dom = new Uint16Array(si.count);
+  for (let i = 0; i < si.count; i++) {
+    let best = 0, bw = -1;
+    for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
+    dom[i] = best;
+  }
+  return dom;
+}
 const V3 = THREE.Vector3;
 const Q = THREE.Quaternion;
 const UP = new V3(0, 1, 0);
@@ -148,23 +166,46 @@ export function createMannequin(kind = 'tp', def = null) {
     }
   }
 
-  const geometry = mergeGeometries(parts, false);
-  const colors = new Float32Array(geometry.attributes.position.count * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.0 });
-  const mesh = new THREE.SkinnedMesh(geometry, material);
-  mesh.name = 'MannequinMesh';
-  mesh.frustumCulled = false;
-  mesh.boundingSphere = new THREE.Sphere(new V3(0, 1, 0), 4);
-
   const root = new THREE.Group();
   root.name = 'Mannequin';
   root.add(rig.root);
-  root.add(mesh);
   resetRig(rig);
   root.updateMatrixWorld(true);
-  mesh.bind(new THREE.Skeleton(boneList));
-  const skinIdx = geometry.attributes.skinIndex;
+
+  const meshes = [];
+  // First Person mit Referenzdatei: die echten Ich-Arme aus Unreal statt der Gliederpuppe
+  const ref = armsOnly ? REF_MESHES.get(def.id) : null;
+  if (ref) {
+    ref.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      const boneArr = o.skeleton.bones.map((b) => bones[b.name]);
+      if (boneArr.some((b) => !b)) return;
+      const g = o.geometry.clone();
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+      const m = new THREE.SkinnedMesh(g, material);
+      m.name = o.name || 'ReferenzMesh';
+      m.frustumCulled = false;
+      m.boundingSphere = new THREE.Sphere(new V3(0, 1, 0), 4);
+      m.userData.dom = dominantJoints(g);
+      root.add(m);
+      m.bind(new THREE.Skeleton(boneArr, o.skeleton.boneInverses.map((x) => x.clone())), o.bindMatrix.clone());
+      meshes.push(m);
+    });
+  }
+  if (!meshes.length) {
+    const geometry = mergeGeometries(parts, false);
+    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 3), 3));
+    const m = new THREE.SkinnedMesh(geometry, material);
+    m.name = 'MannequinMesh';
+    m.frustumCulled = false;
+    m.boundingSphere = new THREE.Sphere(new V3(0, 1, 0), 4);
+    m.userData.dom = Uint16Array.from({ length: geometry.attributes.skinIndex.count }, (_, i) => geometry.attributes.skinIndex.getX(i));
+    root.add(m);
+    m.bind(new THREE.Skeleton(boneList));
+    meshes.push(m);
+  }
+  const mesh = meshes[0];
 
   // ---------------------------------------------------------------- Hand-Achsen (aus der Ruhepose)
   // Für jedes Fingerglied: Krümm-Achse (Richtung Handfläche) und Spreiz-Achse, im lokalen Knochen-Raum
@@ -201,27 +242,31 @@ export function createMannequin(kind = 'tp', def = null) {
   const r6 = (x) => Math.round(x * 1e6) / 1e6;
 
   const api = {
-    root, mesh, bones, boneList, kind, def, rig,
+    root, mesh, meshes, pickables: meshes, bones, boneList, kind, def, rig,
+    realMesh: meshes[0].name !== 'MannequinMesh',
     skeleton: mesh.skeleton,
     weapon: null,
     rest: rig.rest,
     pelvisName: pelvis.name,
 
-    boneFromHit(hit) { return boneList[skinIdx.getX(hit.face.a)]; },
+    boneFromHit(hit) { return hit.object.skeleton.bones[hit.object.userData.dom[hit.face.a]]; },
 
     setHighlights(map = {}) {
-      const c = geometry.attributes.color;
-      for (let i = 0; i < c.count; i++) {
-        const col = map[boneList[skinIdx.getX(i)].name] || BASE_COLOR;
-        c.setXYZ(i, col.r, col.g, col.b);
+      for (const m of meshes) {
+        const c = m.geometry.attributes.color, dom = m.userData.dom, sb = m.skeleton.bones;
+        for (let i = 0; i < c.count; i++) {
+          const col = map[sb[dom[i]].name] || BASE_COLOR;
+          c.setXYZ(i, col.r, col.g, col.b);
+        }
+        c.needsUpdate = true;
       }
-      c.needsUpdate = true;
     },
 
     /** Pose = lokale Rotationen aller Knochen + Beckenposition */
     getPose() {
-      const out = { bones: {}, pelvis: pelvis.position.toArray().map(r4) };
-      for (const b of boneList) out.bones[b.name] = b.quaternion.toArray().map(r6);
+      // ungerundet: unbewegte Knochen bleiben exakt auf der Ruhepose
+      const out = { bones: {}, pelvis: pelvis.position.toArray() };
+      for (const b of boneList) out.bones[b.name] = b.quaternion.toArray();
       return out;
     },
 
@@ -241,6 +286,7 @@ export function createMannequin(kind = 'tp', def = null) {
     setTPose() { resetRig(rig); applyTPose(get); root.updateMatrixWorld(true); },
 
     setAPose() {
+      if (def.exact) { api.setRestPose(); return; } // Referenz aus Unreal: Ruhepose ist bereits die A-Pose
       api.setTPose();
       for (const s of SIDES) {
         const x = s === 'l' ? 1 : -1;
@@ -353,28 +399,30 @@ export function createMannequin(kind = 'tp', def = null) {
     alignHand(get, side, along, palm);
   }
   const n = (x, y, z) => new V3(x, y, z).normalize();
-  // Kamera wie im Spiel (DenskCharacter): fest am Körper, nicht am Kopf.
-  // Schultergelenke 45 cm vor und 45 cm unter dem Auge, Blick geradeaus (+Z).
-  const shL = W('upperarm_l'), shR = W('upperarm_r');
-  const shoulderMid = shL && shR ? shL.clone().add(shR).multiplyScalar(0.5) : new V3(0, 1.42 * k, 0);
-  const FP_EYE = shoulderMid.clone().add(new V3(0, 0.45, -0.45));
+  // Kamera wie im Spiel (DENSK): Auge = Kopfknochen der Ruhepose + (0, −2,6 cm, −0,7 cm),
+  // Blick geradeaus +Z, ohne Neigung/Rollen. Beim Mannequin: Kopf 162,6 cm → Auge 160 cm.
+  const headW = W('head');
+  const FP_EYE = headW ? headW.clone().add(new V3(0, -0.026, -0.007)) : new V3(0, 1.6 * k, 0);
   const FP_LOOK = new Q().setFromAxisAngle(UP, Math.PI); // Kamera schaut entlang −Z, Figur nach +Z
   /** Punkt im Kamera-Raum (rechts, oben, vorne in Metern) → Welt */
   const CAM = (r, u, f) => FP_EYE.clone().add(new V3(-r, u, f));
-  const WEAPON_POS = CAM(0.11, -0.19, 0.6);
+  const WEAPON_POS = CAM(0.12, -0.2, 0.42);
   const WEAPON_ROT = new Q().setFromEuler(new THREE.Euler(0.05, 0.1, 0));
   const WD = (x, y, z) => new V3(x, y, z).applyQuaternion(WEAPON_ROT);
   const WP = (x, y, z) => WD(x * k, y * k, z * k).add(WEAPON_POS);
   function fpPose(withWeapon) {
-    api.setTPose(); // Schultern gerade zur Blickrichtung, wie im Spiel
+    // nur Arme/Hände ausrichten, Rumpf und Beine bleiben in der Ruhepose
+    resetRig(rig);
+    applyTPose(get, { legs: false });
+    root.updateMatrixWorld(true);
     if (withWeapon) {
       solveArm('r', WP(-0.035, -0.055, -0.065), n(-0.5, -1, -0.3), WD(0.45, 0.2, 0.87), WD(1, 0, -0.25).normalize());
       solveArm('l', WP(0.012, -0.03, 0.2), n(0.7, -1, -0.1), WD(-0.2, 0.1, 1).normalize(), WD(-0.1, 1, 0).normalize());
       setHand('r', [0.75, 0.85, 0.9, 0.9, 0.9], [0, 0, 0, 0, 0]);
       setHand('l', [0.3, 0.4, 0.45, 0.5, 0.55], [0, -4, 0, 4, 8]);
     } else {
-      solveArm('l', CAM(-0.2, -0.085, 0.66), n(0.6, -1, -0.3), n(-0.2, -0.05, 1), n(-0.45, -1, 0.1));
-      solveArm('r', CAM(0.2, -0.085, 0.66), n(-0.6, -1, -0.3), n(0.2, -0.05, 1), n(0.45, -1, 0.1));
+      solveArm('l', CAM(-0.19, -0.14, 0.55), n(0.6, -1, -0.3), n(-0.2, -0.05, 1), n(-0.45, -1, 0.1));
+      solveArm('r', CAM(0.19, -0.14, 0.55), n(-0.6, -1, -0.3), n(0.2, -0.05, 1), n(0.45, -1, 0.1));
       api.applyHandPreset('l', 'relaxed');
       api.applyHandPreset('r', 'relaxed');
     }

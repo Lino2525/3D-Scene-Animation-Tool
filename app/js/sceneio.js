@@ -2,7 +2,7 @@
 import { viewsFor, ALL_VIEWS, sceneKind, safeName, uid, loadImage } from './common.js';
 import { renderView } from './views.js';
 import { writeZip, readZip } from './zip.js';
-import { exportGLB } from './anim.js';
+import { exportUnrealGLB } from './anim.js';
 import { newScene } from './store.js';
 
 const folderName = (i, p) => `${String(i + 1).padStart(2, '0')}_${safeName(p.name)}`;
@@ -45,7 +45,10 @@ export async function exportSceneZip(sync, onProgress = () => {}) {
     }
   }
   onProgress('Animation');
-  if (s.packages.length) files.push({ name: 'animation.glb', data: new Uint8Array(await exportGLB(s.packages, s.fps, s.name, sceneKind(s), s.skeleton)) });
+  if (s.packages.length && s.skeleton) {
+    const { buffer, filename } = await exportUnrealGLB(s);
+    files.push({ name: filename, data: new Uint8Array(buffer) });
+  }
   onProgress('ZIP packen');
   return writeZip(files);
 }

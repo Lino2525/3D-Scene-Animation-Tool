@@ -2,6 +2,7 @@ import { viewsFor, sceneKind, $, toast, esc, param, bindStatus, loadImage } from
 import { requireStore, SceneSync } from './store.js';
 import { renderURL, framing } from './views.js';
 import { createRig } from './skeleton.js';
+import { ensureReferenceMesh } from './reference.js';
 import { Vector3 } from 'three';
 
 const VW = () => viewsFor(sync.scene);
@@ -489,7 +490,8 @@ window.addEventListener('beforeunload', (e) => {
   if (sync.queue.length || [...layers.values()].some((L) => L.dirty)) { flushAll(); e.preventDefault(); e.returnValue = ''; }
 });
 
-sync.load().then(() => {
+sync.load().then(async () => {
+  await ensureReferenceMesh(store, sync.scene.skeleton);
   const want = param('pkg');
   const i = pkgs().findIndex((p) => p.id === want);
   pkgIdx = i >= 0 ? i : 0;

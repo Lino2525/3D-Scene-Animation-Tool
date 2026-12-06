@@ -1,6 +1,7 @@
 import { $, esc, uid, toast, sceneKind, KIND_LABEL } from './common.js';
 import { requireStore, getConfig, newScene } from './store.js';
 import { renderURL } from './views.js';
+import { ensureReferenceMesh } from './reference.js';
 import { importSceneZip } from './sceneio.js';
 
 const store = requireStore();
@@ -41,6 +42,7 @@ async function load() {
       s.scene = upgrade.upgradeScene(s.scene, await store.projectSkeleton());
     }
     const first = s.scene.packages?.find((p) => p.pose);
+    if (first && s.scene.perspective === 'fp') await ensureReferenceMesh(store, s.scene.skeleton);
     const img = document.querySelector(`[data-thumb="${s.id}"]`);
     if (first && img) renderURL(first.pose, sceneKind(s.scene) === 'tp' ? 'front' : 'ego', 320, s.scene).then((u) => { img.src = u; });
   }
@@ -119,7 +121,9 @@ $('skelFile').onchange = async (e) => {
     if (!def.bones.some((b) => b.n === 'pelvis') || !def.bones.some((b) => b.n === 'hand_r')) {
       if (!confirm('Das Skelett hat keine UE5-Knochennamen (pelvis, hand_r …). Trotzdem verwenden?')) { $('status').textContent = ''; return; }
     }
-    await store.setProjectSkeleton(def);
+    // GLB (z. B. DENSK_FP_Arme_UE5.glb): Datei mitspeichern, damit die echten Arme angezeigt werden
+    const bytes = /\.glb$/i.test(f.name) ? new Uint8Array(await f.arrayBuffer()) : null;
+    await store.setProjectSkeleton(def, bytes);
     $('status').textContent = `Referenz-Skelett „${def.name}“ gespeichert (${def.bones.length} Knochen). Neue Szenen und Importe nutzen es ab jetzt.`;
     showSkeleton();
   } catch (err) {
