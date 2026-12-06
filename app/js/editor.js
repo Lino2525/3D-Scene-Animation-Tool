@@ -117,7 +117,24 @@ function setEgoView(on) {
   if (egoFloor) egoFloor.visible = on;
   $('btnEgo').classList.toggle('active', on);
   $('btnEgo').textContent = on ? '🔭 Ego-Sicht an' : '🔭 Ego-Sicht';
+  $('btnEgoReset').hidden = !on;
 }
+
+// Umsehen in der Ego-Sicht (linke Maustaste ziehen). Die Arme bleiben, wo sie sind;
+// nur der Blick dreht sich. Gespeicherte Bilder/Zeichnen nutzen immer den Blick geradeaus.
+const look = { yaw: 0, pitch: 0 };
+const _qy = new THREE.Quaternion(), _qp = new THREE.Quaternion();
+const AX_Y = new THREE.Vector3(0, 1, 0), AX_X = new THREE.Vector3(1, 0, 0);
+function applyLook(cams) {
+  if (!look.yaw && !look.pitch) return;
+  _qy.setFromAxisAngle(AX_Y, look.yaw);
+  _qp.setFromAxisAngle(AX_X, look.pitch);
+  for (const c of [cams.world, cams.fp]) {
+    c.quaternion.premultiply(_qy).multiply(_qp);
+    c.updateMatrixWorld();
+  }
+}
+function resetLook() { look.yaw = 0; look.pitch = 0; }
 
 // ------------------------------------------------------------------ 4 Ansichten (live)
 const orthoCams = makeOrthoCams(KIND);
@@ -240,7 +257,16 @@ function setMode(m) {
 let down = null;
 const cv = renderer.domElement;
 cv.addEventListener('pointerdown', (e) => {
-  down = { x: e.clientX, y: e.clientY, onGizmo: tc.axis !== null, button: e.button };
+  down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, onGizmo: tc.axis !== null, button: e.button };
+});
+cv.addEventListener('pointermove', (e) => {
+  // Ego-Sicht: mit gedrückter linker Taste umsehen (nicht beim Ziehen am Gizmo)
+  if (!egoView || !down || down.onGizmo || down.button !== 0 || !(e.buttons & 1)) return;
+  const dx = e.clientX - down.lx, dy = e.clientY - down.ly;
+  down.lx = e.clientX; down.ly = e.clientY;
+  const k = THREE.MathUtils.degToRad(0.25);
+  look.yaw -= dx * k;
+  look.pitch = THREE.MathUtils.clamp(look.pitch - dy * k, THREE.MathUtils.degToRad(-85), THREE.MathUtils.degToRad(85));
 });
 cv.addEventListener('pointerup', (e) => {
   if (!down) return;
@@ -596,6 +622,7 @@ $('btnEgo').hidden = !FP;
 $('btnFrame').hidden = !FP;
 $('btnFrame').onclick = () => { vp.classList.toggle('frame'); $('btnFrame').classList.toggle('active', vp.classList.contains('frame')); };
 $('btnEgo').onclick = () => setEgoView(!egoView);
+$('btnEgoReset').onclick = resetLook;
 $('kindBadge').textContent = KIND_LABEL[KIND];
 $('btnTPose').onclick = () => poseAction(man.setTPose);
 
@@ -663,6 +690,7 @@ renderer.setAnimationLoop(() => {
   tcHelper.visible = !!tc.object;
   if (egoView) {
     updateEgoCam(egoMainCams, man);
+    applyLook(egoMainCams);
     scene.background = BG_VIEW;
     renderEgo(renderer, egoParts, egoMainCams);
   } else {
