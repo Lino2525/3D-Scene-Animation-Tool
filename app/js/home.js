@@ -67,7 +67,7 @@ async function act(btn) {
 const dlg = $('newDlg');
 const radio = (name) => document.querySelector(`input[name=${name}]:checked`).value;
 document.querySelectorAll('input[name=persp]').forEach((r) => r.addEventListener('change', () => { $('fpOpts').hidden = radio('persp') !== 'fp'; }));
-$('btnNew').onclick = () => { $('newName').value = ''; dlg.showModal(); $('newName').focus(); };
+$('btnNew').onclick = () => { $('newName').value = ''; $('newFromExport').value = ''; $('newStatus').textContent = ''; dlg.showModal(); $('newName').focus(); };
 dlg.addEventListener('close', async () => {
   if (dlg.returnValue !== 'ok') return;
   const name = $('newName').value.trim() || `Szene ${new Date().toLocaleDateString('de-DE')}`;
@@ -77,7 +77,17 @@ dlg.addEventListener('close', async () => {
   try {
     const id = uid();
     const skel = await store.projectSkeleton();
-    await store.mutate(id, () => newScene(name, persp, fpMode, skel), [], 'Neue Szene');
+    const file = $('newFromExport').files[0];
+    let scene = newScene(name, persp, fpMode, skel);
+    if (file) {
+      // Neue Szene mit den Paketen aus einem eigenen Export beginnen
+      $('status').textContent = `Lese ${file.name} …`;
+      const { scenesFromFile } = await import('./animimport.js');
+      const [r] = await scenesFromFile(file, { skeleton: skel, keyframes: true, fallbackPerspective: persp, fpMode,
+        name: $('newName').value.trim() || undefined });
+      scene = r.scene;
+    }
+    await store.mutate(id, () => scene, [], 'Neue Szene');
     location.href = `editor.html?scene=${id}`;
   } catch (e) {
     toast('Fehler: ' + e.message, 4000);

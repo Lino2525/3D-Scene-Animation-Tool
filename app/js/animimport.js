@@ -7,6 +7,7 @@ import { skeletonFromObject } from './skeleton.js';
 import { Retargeter } from './retarget.js';
 import { newScene } from './store.js';
 import { uid } from './common.js';
+import { EXPORT_FPS } from './anim.js';
 
 const V3 = THREE.Vector3;
 const Q = THREE.Quaternion;
@@ -21,9 +22,30 @@ export async function loadModelFile(file) {
   }
   if (ext === 'glb' || ext === 'gltf') {
     const gltf = await new GLTFLoader().parseAsync(ext === 'gltf' ? new TextDecoder().decode(buf) : buf, '');
-    return { object: gltf.scene, animations: gltf.animations || [] };
+    return { object: gltf.scene, animations: gltf.animations || [], densk: denskExtras(buf, ext) };
   }
   throw new Error(`${file.name}: nur .fbx, .glb oder .gltf`);
+}
+
+/** extras.densk der ersten Animation (eigener Export) oder null */
+function denskExtras(buf, ext) {
+  try {
+    let json;
+    if (ext === 'glb') {
+      const len = new DataView(buf).getUint32(12, true);
+      json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, len)));
+    } else {
+      json = JSON.parse(new TextDecoder().decode(buf));
+    }
+    return json.animations?.[0]?.extras?.densk || null;
+  } catch { return null; }
+}
+
+/** Export-Dateiname Kategorie_Aktion_Ansicht_Loop|Einmal.glb → Angaben */
+function metaFromFileName(name) {
+  const parts = name.replace(/\.[^.]+$/, '').split('_');
+  if (parts.length < 4) return {};
+  return { category: parts[0], action: parts.slice(1, -2).join(' '), view: parts[parts.length - 2], loop: parts[parts.length - 1] === 'Loop' };
 }
 
 /** Referenz-Skelett aus einer Datei (z. B. SKM_Manny.fbx) */
@@ -39,7 +61,7 @@ export async function skeletonFromFile(file) {
  * Rückgabe: [{ scene, info }]
  */
 export async function scenesFromFile(file, opts) {
-  const { object, animations } = await loadModelFile(file);
+  const { object, animations, densk } = await loadModelFile(file);
   if (!animations.length) throw new Error(`${file.name}: keine Animation gefunden`);
   const { def: srcDef, correction, nameMap } = skeletonFromObject(object, file.name);
   const rt = new Retargeter(srcDef, opts.skeleton);
@@ -49,24 +71,33 @@ export async function scenesFromFile(file, opts) {
   object.traverse((o) => { if (o.isBone) rawBones.push(o); });
   const toDefName = (b) => nameMap[b.name] || b.name;
 
-  const fps = opts.fps || 30;
+  // Eigener Export (extras.densk) oder ausdrücklich gewünscht: jeder Keyframe wird ein Paket
+  const keyframeMode = !!(opts.keyframes ?? densk);
+  const fps = keyframeMode ? EXPORT_FPS : (opts.fps || 30);
   const step = Math.max(1, opts.step || 6);
   const base = file.name.replace(/\.[^.]+$/, '');
   const out = [];
-  const clips = animations.filter((c) => c.duration > 0.05 && c.tracks.length);
+  const clips = animations.filter((c) => c.tracks.length && (keyframeMode || c.duration > 0.05));
   if (!clips.length) throw new Error(`${file.name}: Animation ist leer`);
   for (const clip of clips) {
     const mixer = new THREE.AnimationMixer(object);
     const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopOnce, 1);   // am Ende den letzten Schlüssel zeigen, nicht wieder den ersten
+    action.clampWhenFinished = true;
     action.play();
-    const frames = Math.max(1, Math.round(clip.duration * fps));
-    const times = [];
-    for (let f = 0; f < frames; f += step) times.push(f);
-    if (times[times.length - 1] !== frames) times.push(frames);
+    const total = Math.max(0, Math.round(clip.duration * fps));
+    let times; // in Frames
+    if (keyframeMode) {
+      const set = new Set();
+      for (const t of clip.tracks) for (const x of t.times) set.add(Math.round(x * fps));
+      times = [...set].sort((a, b) => a - b);
+    } else {
+      times = [];
+      for (let f = 0; f < Math.max(1, total); f += step) times.push(f);
+      if (times[times.length - 1] !== total) times.push(total);
+    }
 
-    const packages = [];
-    for (let i = 0; i < times.length; i++) {
-      const f = times[i];
+    const sample = (f) => {
       mixer.setTime(Math.min(f / fps, clip.duration));
       object.updateMatrixWorld(true);
       const world = new Map(), local = new Map();
@@ -81,27 +112,57 @@ export async function scenesFromFile(file, opts) {
         });
         local.set(n, b.quaternion.clone());
       }
-      const next = times[i + 1];
-      packages.push({
-        id: uid(),
-        name: `Frame ${f}`,
-        note: '',
-        frames: next !== undefined ? next - f : step,
-        pose: rt.apply(world, local),
-      });
+      return rt.apply(world, local);
+    };
+    const poses = [];
+    for (let i = 0; i < times.length; i++) {
+      poses.push(sample(times[i]));
       opts.onProgress?.(`${base}: ${i + 1}/${times.length}`);
       if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0)); // Oberfläche nicht einfrieren
     }
     mixer.stopAllAction();
     mixer.uncacheRoot(object);
 
-    const name = clips.length > 1 ? `${base} – ${clip.name || 'Animation'}` : base;
-    const scene = newScene(name, opts.perspective || 'tp', opts.fpMode || 'free', opts.skeleton);
+    // Eigener Export: Schluss-Schlüssel (Loop → wieder erste Pose, Einmal → letzte Pose gehalten) ist kein eigenes Paket
+    if (keyframeMode && poses.length > 1) {
+      const last = poses[poses.length - 1];
+      const loop = densk ? !!densk.loop : false;
+      if ((loop && samePose(last, poses[0])) || samePose(last, poses[poses.length - 2])) { poses.pop(); }
+    }
+    const packages = poses.map((pose, i) => {
+      const next = times[i + 1] ?? total;
+      return {
+        id: uid(),
+        name: keyframeMode ? `Paket ${i + 1}` : `Frame ${times[i]}`,
+        note: '',
+        frames: Math.max(1, (next - times[i]) || (keyframeMode ? 12 : step)),
+        pose,
+      };
+    });
+
+    const name = opts.name || (clips.length > 1 ? `${base} – ${clip.name || 'Animation'}` : base);
+    const persp = opts.perspective || (densk ? (densk.view === 'TP' ? 'tp' : 'fp') : (opts.fallbackPerspective || 'tp'));
+    const scene = newScene(name, persp, opts.fpMode || 'free', opts.skeleton);
     scene.fps = fps;
-    scene.defaultFrames = step;
+    scene.defaultFrames = keyframeMode ? 12 : step;
     scene.packages = packages;
-    scene.source = { file: file.name, clip: clip.name || '', frames, mode: rt.direct ? '1:1' : 'retarget' };
-    out.push({ scene, info: { direct: rt.direct, frames, packages: packages.length } });
+    if (densk) {
+      const fm = metaFromFileName(file.name);
+      scene.export = {
+        category: fm.category || '', action: fm.action || base, view: densk.view === 'TP' ? 'TP' : 'FP',
+        loop: !!densk.loop, purpose: densk.purpose || '',
+      };
+    }
+    scene.source = { file: file.name, clip: clip.name || '', frames: total, mode: rt.direct ? '1:1' : 'retarget', keyframes: keyframeMode };
+    out.push({ scene, info: { direct: rt.direct, frames: total, packages: packages.length, own: !!densk } });
   }
   return out;
+}
+
+function samePose(a, b) {
+  for (const [n, q] of Object.entries(a.bones)) {
+    const r = b.bones[n];
+    if (!r || Math.abs(q[0] * r[0] + q[1] * r[1] + q[2] * r[2] + q[3] * r[3]) < 1 - 1e-5) return false; // float32-Rauschen (≈ 0,5°) ignorieren
+  }
+  return !a.pelvis || !b.pelvis || a.pelvis.every((v, i) => Math.abs(v - b.pelvis[i]) < 1e-4);
 }
