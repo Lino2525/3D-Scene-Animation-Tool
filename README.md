@@ -87,7 +87,8 @@ Arme mit vertikal 43° bei 16:9 (= 70° horizontal), Welt mit 90° horizontal, B
 | Körperteil / Fingerglied wählen | Linksklick |
 | Auf ein Teil heranzoomen (gut für Finger) | Doppelklick |
 | Gelenk drehen | Ringe des Gizmos oder X/Y/Z-Regler |
-| Ganze Figur verschieben | „Bewegen“ (W), wählt automatisch die Hüfte |
+| Hand/Fuß frei ziehen (Arm/Bein folgt, IK) | Hand oder Fuß wählen → „Bewegen“ (W) → Pfeile ziehen |
+| Ganze Figur verschieben | Rumpf wählen → „Bewegen“ (W) verschiebt das Becken |
 | Hände | Vorlage wählen oder Regler „Hand schließen“ |
 | Lokale/globale Achsen | Q |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y |
