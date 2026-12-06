@@ -169,7 +169,7 @@ export function alignHand(get, side, along, normal) {
 }
 
 /** T-Pose (Arme waagerecht seitlich, Handflächen unten, Beine gerade) – Referenz fürs Retargeting */
-export function applyTPose(get) {
+export function applyTPose(get, { legs = true } = {}) {
   for (const s of SIDES) {
     const x = s === 'l' ? 1 : -1;
     const out = new V3(x, 0, 0);
@@ -180,6 +180,7 @@ export function applyTPose(get) {
       aimBone(get(`${f}_01_${s}`), get(`${f}_02_${s}`), out);
       aimBone(get(`${f}_02_${s}`), get(`${f}_03_${s}`), out);
     }
+    if (!legs) continue;
     const down = new V3(0, -1, 0);
     aimBone(get(`thigh_${s}`), get(`calf_${s}`), down);
     aimBone(get(`calf_${s}`), get(`foot_${s}`), down);
@@ -278,6 +279,25 @@ export function skeletonFromObject(obj, name = 'Importiertes Skelett') {
   const torso = head.distanceTo(pelvis);
   const s = torso > 6 ? 0.01 : torso > 0.06 ? 1 : 100;
   const toTool = (p) => p.clone().multiplyScalar(s).applyQuaternion(q);
+
+  // Datei ist schon im Tool-Raum (glTF aus Unreal: Meter, Y oben, Blick +Z)? → exakt übernehmen:
+  // Namen, Hierarchie und lokale Ruhe-Transformationen 1:1, nichts runden, nichts verschieben.
+  // Grobe Achsprüfung (die Ruhepose selbst ist nie ganz gerade, z. B. Kopf leicht vor dem Becken)
+  if (s === 1 && left.x > 0.95 && up.y > 0.95 && fwd.z > 0.9) {
+    const bones = [];
+    const seen = new Set();
+    const walk = (b, parentName) => {
+      const n = nameMap[b.name] || b.name;
+      if (!seen.has(n)) {
+        seen.add(n);
+        bones.push({ n, p: parentName, t: b.position.toArray(), r: b.quaternion.toArray(), o: b.name });
+      }
+      b.children.forEach((c) => { if (c.isBone) walk(c, n); });
+    };
+    raw.filter((b) => !(b.parent && b.parent.isBone)).forEach((b) => walk(b, null));
+    const def = { id: 'ref-' + hashBones(bones), name, source: 'reference', exact: true, bones };
+    return { def, correction: { q: new Q(), s: 1, t: new V3() }, nameMap };
+  }
   // Boden: tiefster Fuß-/Zehenknochen auf ca. 2 cm, Becken über den Ursprung
   const lows = ['ball_l', 'ball_r', 'foot_l', 'foot_r'].map(pos).filter(Boolean).map(toTool);
   const pel = toTool(pelvis);

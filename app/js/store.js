@@ -246,6 +246,7 @@ export class LocalBackend {
 // ------------------------------------------------------------------ Szenen
 export const scenePath = (sid) => `scenes/${sid}/scene.json`;
 export const SKELETON_PATH = 'skeleton/active.json';
+export const REFERENCE_MESH_PATH = 'skeleton/reference.glb';
 export const drawingPath = (sid, pkgId, view) => `scenes/${sid}/drawings/${pkgId}_${view}.png`;
 const SCENE_RE = /^scenes\/([^/]+)\/scene\.json$/;
 
@@ -342,13 +343,25 @@ export class Store {
     return defaultSkeleton();
   }
 
-  /** def = null → zurück zum Standard */
-  async setProjectSkeleton(def) {
+  /** Rohdaten einer Datei im Speicher (oder null) */
+  async readFile(path) {
+    const snap = await this.backend.snapshot();
+    const sha = snap.entries.get(path);
+    return sha ? this.backend.readBlob(sha) : null;
+  }
+
+  /**
+   * def = null → zurück zum Standard. meshBytes (optional): die Referenzdatei selbst (GLB),
+   * damit das Tool die echten Meshes (z. B. Ich-Arme) anzeigen kann. Bleibt im privaten Daten-Repo.
+   */
+  async setProjectSkeleton(def, meshBytes = null) {
+    if (def && meshBytes) def = { ...def, mesh: REFERENCE_MESH_PATH };
     for (let attempt = 0; attempt < 5; attempt++) {
       const snap = await this.backend.snapshot();
       try {
-        await this.backend.commit(snap, [{ path: SKELETON_PATH, data: def ? enc.encode(JSON.stringify(def)) : null }],
-          def ? `Referenz-Skelett: ${def.name}` : 'Standard-Skelett');
+        const changes = [{ path: SKELETON_PATH, data: def ? enc.encode(JSON.stringify(def)) : null }];
+        if (meshBytes || !def) changes.push({ path: REFERENCE_MESH_PATH, data: meshBytes || null });
+        await this.backend.commit(snap, changes, def ? `Referenz-Skelett: ${def.name}` : 'Standard-Skelett');
         return;
       } catch (e) {
         if (e instanceof Conflict) { await sleep(300); continue; }

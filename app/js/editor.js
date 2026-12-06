@@ -4,9 +4,10 @@ import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createMannequin, boneLabel, HAND_PRESETS, isHandBone } from './mannequin.js';
 import { viewsFor, sceneKind, KIND_LABEL, $, toast, esc, uid, param, download, bindStatus, safeName } from './common.js';
 import { requireStore, SceneSync } from './store.js';
-import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCam, setEgoAspect, updateEgoCam, renderURL } from './views.js';
-import { buildClip, exportGLB } from './anim.js';
+import { makeOrthoCams, lightFor, addStudio, addEgoFloor, makeEgoCams, updateEgoCam, renderEgo, EGO_ASPECT, renderURL } from './views.js';
+import { buildClip, exportUnrealGLB, exportMeta, exportFileName } from './anim.js';
 import { exportSceneZip } from './sceneio.js';
+import { ensureReferenceMesh } from './reference.js';
 
 const COL_SEL = new THREE.Color(0xff8a3d);
 const COL_HOVER = new THREE.Color(0x9cc8ff);
@@ -28,6 +29,7 @@ try {
   if (e.status === 404) setTimeout(() => { location.href = 'index.html'; }, 2000);
   throw e;
 }
+await ensureReferenceMesh(store, sync.scene.skeleton); // echte Ich-Arme aus der Referenzdatei
 const KIND = sceneKind(sync.scene);
 const FP = KIND !== 'tp';
 const VIEWS = viewsFor(sync.scene);
@@ -55,7 +57,7 @@ if (FP) orbitCam.position.set(1.1, 1.75, 1.6); else orbitCam.position.set(1.8, 1
 const orbit = new OrbitControls(orbitCam, renderer.domElement);
 orbit.target.set(0, FP ? 1.32 : 0.95, FP ? 0.3 : 0);
 // Ego-Sicht (First Person): Kamera sitzt in den Augen der Figur
-const egoMainCam = makeEgoCam();
+const egoMainCams = makeEgoCams(); // Ego wie im Spiel: 16:9, Welt 90°, Arme 70°
 let egoView = false;
 let camera = orbitCam;
 orbit.enableDamping = true;
@@ -73,17 +75,31 @@ tc.addEventListener('dragging-changed', (e) => {
 });
 tc.addEventListener('objectChange', () => { man.root.updateMatrixWorld(true); updateSliders(); });
 
-new ResizeObserver(() => {
+// Ego-Sicht: Bild im Spiel-Format 16:9 mittig im Fenster (schwarze Ränder), sonst volles Fenster
+function layoutViewport() {
   const w = vp.clientWidth, h = vp.clientHeight;
-  renderer.setSize(w, h);
+  const cv = renderer.domElement;
+  if (egoView) {
+    const ew = Math.min(w, h * EGO_ASPECT), eh = ew / EGO_ASPECT;
+    renderer.setSize(Math.round(ew), Math.round(eh));
+    cv.style.position = 'absolute';
+    cv.style.left = Math.round((w - ew) / 2) + 'px';
+    cv.style.top = Math.round((h - eh) / 2) + 'px';
+  } else {
+    renderer.setSize(w, h);
+    cv.style.position = '';
+    cv.style.left = cv.style.top = '';
+  }
   orbitCam.aspect = w / h;
   orbitCam.updateProjectionMatrix();
-  setEgoAspect(egoMainCam, w / h);
-}).observe(vp);
+}
+new ResizeObserver(layoutViewport).observe(vp);
 
 function setEgoView(on) {
   egoView = on;
-  camera = on ? egoMainCam : orbitCam;
+  vp.classList.toggle('ego', on);
+  layoutViewport();
+  camera = on ? egoMainCams.fp : orbitCam;
   tc.camera = camera;
   orbit.enabled = !on;
   grid.visible = !on;
@@ -94,7 +110,8 @@ function setEgoView(on) {
 
 // ------------------------------------------------------------------ 4 Ansichten (live)
 const orthoCams = makeOrthoCams(KIND);
-const egoPreviewCam = makeEgoCam();
+const egoPreviewCams = makeEgoCams();
+const egoParts = { scene, grid, egoFloor, man, key: keyLight, hide: [tcHelper] };
 // Ansichten im 2×2-Raster (Reihenfolge = VIEWS: oben links, oben rechts, unten links, unten rechts)
 const GRID_ORDER = FP ? ['front', 'ego', 'left', 'right'] : ['front', 'back', 'left', 'right'];
 document.querySelectorAll('#orthoWrap .lbl').forEach((el, i) => {
@@ -116,11 +133,20 @@ function renderOrtho() {
     const [x, y] = pos[i];
     orthoRenderer.setViewport(x, y, h, h);
     orthoRenderer.setScissor(x, y, h, h);
-    let cam = orthoCams[key];
-    const ego = key === 'ego';
-    if (ego) { cam = egoPreviewCam; updateEgoCam(cam, man); }
-    grid.visible = !ego;
-    if (egoFloor) egoFloor.visible = ego;
+    if (key === 'ego') {
+      // Zelle weiß füllen, Ego-Bild in 16:9 mittig hinein
+      orthoRenderer.setClearColor(0xffffff, 1);
+      orthoRenderer.clear();
+      const eh = h / EGO_ASPECT, ey = y + (h - eh) / 2;
+      orthoRenderer.setViewport(x, ey, h, eh);
+      orthoRenderer.setScissor(x, ey, h, eh);
+      updateEgoCam(egoPreviewCams, man);
+      renderEgo(orthoRenderer, egoParts, egoPreviewCams);
+      return;
+    }
+    const cam = orthoCams[key];
+    grid.visible = true;
+    if (egoFloor) egoFloor.visible = false;
     lightFor(keyLight, cam);
     orthoRenderer.render(scene, cam);
   });
@@ -148,7 +174,7 @@ function pick(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  const hits = raycaster.intersectObject(man.mesh, false);
+  const hits = raycaster.intersectObjects(man.pickables, false);
   return hits.length ? man.boneFromHit(hits[0]) : null;
 }
 
@@ -482,14 +508,34 @@ function stopPlay() {
   $('btnPlay').textContent = '▶ Vorschau abspielen';
 }
 
-async function doExportGLB() {
-  if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
-  try {
-    const glb = await exportGLB(S().packages, S().fps || 24, S().name, KIND, S().skeleton);
-    download(new Blob([glb], { type: 'model/gltf-binary' }), `${safeName(S().name)}.glb`);
-    toast('GLB exportiert');
-  } catch (e) { toast('Export-Fehler: ' + e.message, 4000); }
+// Export-Dialog: Angaben werden in der Szene gemerkt
+const expDlg = $('expDlg');
+function readMeta() {
+  return { category: $('exCat').value.trim(), action: $('exAct').value.trim(), view: $('exView').value,
+           loop: $('exLoop').value === '1', purpose: $('exPurpose').value.trim() };
 }
+const updExName = () => { $('exName').textContent = exportFileName(readMeta()); };
+['exCat', 'exAct', 'exView', 'exLoop', 'exPurpose'].forEach((id) => $(id).addEventListener('input', updExName));
+function doExportGLB() {
+  if (!S().packages.length) return toast('Noch keine Pakete zum Exportieren');
+  const m = exportMeta(S());
+  $('exCat').value = m.category; $('exAct').value = m.action; $('exView').value = m.view;
+  $('exLoop').value = m.loop ? '1' : '0'; $('exPurpose').value = m.purpose;
+  $('exInfo').textContent = '';
+  updExName();
+  expDlg.showModal();
+}
+$('exGo').onclick = async () => {
+  const meta = readMeta();
+  sync.change((s) => { s.export = meta; return s; }, { message: 'Export-Angaben' });
+  try {
+    const { buffer, filename, info } = await exportUnrealGLB(S(), meta);
+    download(new Blob([buffer], { type: 'model/gltf-binary' }), filename);
+    $('exInfo').textContent = `${filename}: ${info.keys} Schlüssel, ${info.duration.toFixed(2)} s, ${info.tracks} Spuren`;
+    toast(`${filename} exportiert`);
+    setTimeout(() => expDlg.close(), 900);
+  } catch (e) { $('exInfo').textContent = 'Fehler: ' + e.message; }
+};
 
 async function doExportZip() {
   const b = $('btnZip');
@@ -516,6 +562,8 @@ $('btnResetBone').onclick = () => selected && poseAction(() => man.resetBone(sel
 $('btnAPose').onclick = () => poseAction(man.setDefaultPose);
 if (FP) $('btnAPose').textContent = 'Grundpose';
 $('btnEgo').hidden = !FP;
+$('btnFrame').hidden = !FP;
+$('btnFrame').onclick = () => { vp.classList.toggle('frame'); $('btnFrame').classList.toggle('active', vp.classList.contains('frame')); };
 $('btnEgo').onclick = () => setEgoView(!egoView);
 $('kindBadge').textContent = KIND_LABEL[KIND];
 $('btnTPose').onclick = () => poseAction(man.setTPose);
@@ -581,12 +629,18 @@ window.addEventListener('beforeunload', (e) => {
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (playing && mixer) mixer.update(dt);
-  if (egoView) updateEgoCam(egoMainCam, man); else orbit.update();
-  scene.background = egoView ? BG_VIEW : BG_EDIT;
   tcHelper.visible = !!tc.object;
-  camera.updateMatrixWorld();
-  lightFor(keyLight, camera);
-  renderer.render(scene, camera);
+  if (egoView) {
+    updateEgoCam(egoMainCams, man);
+    scene.background = BG_VIEW;
+    renderEgo(renderer, egoParts, egoMainCams);
+  } else {
+    orbit.update();
+    scene.background = BG_EDIT;
+    camera.updateMatrixWorld();
+    lightFor(keyLight, camera);
+    renderer.render(scene, camera);
+  }
   renderOrtho();
 });
 

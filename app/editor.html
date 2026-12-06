@@ -32,6 +32,7 @@
       <button id="modeRotate" class="active" title="Drehen (E)">Drehen</button>
       <button id="modeMove" title="Hüfte verschieben (W)">Bewegen</button>
       <button id="btnSpace" title="Lokale / globale Achsen (Q)">Achsen: lokal</button>
+      <button id="btnFrame" title="Spielbild-Rahmen: 16:9-Ausschnitt mit einer Linie markieren" hidden>▭ Rahmen</button>
       <button id="btnEgo" title="Aus den Augen der Figur schauen (V) – auch beim Abspielen" hidden>🔭 Ego-Sicht</button>
     </div>
     <div class="hint">Linke Maus: Körperteil wählen · Ziehen: Kamera drehen · Rechte Maus: verschieben · Rad: Zoom · E/W/Q · Esc</div>
@@ -96,7 +97,7 @@
         <label>FPS <input id="fps" type="number" min="1" max="120" value="24"></label>
       </div>
       <div class="row">
-        <button id="btnGLB" title="Animation mit Skelett für Blender / Unreal">GLB exportieren</button>
+        <button id="btnGLB" class="primary" title="Animation als GLB für Unreal (nur Skelett + Spuren)">Für Unreal exportieren</button>
         <button id="btnZip" title="Alle Bilder, Zeichnungen, GLB und Backup der Szene">Alles als ZIP</button>
         <a data-nav="storyboard.html"><button>Storyboard / PDF</button></a>
       </div>
@@ -116,6 +117,27 @@
   </div>
 </div>
 
+<dialog id="expDlg" class="dlg">
+  <form method="dialog">
+    <h2 style="margin:0 0 6px">Für Unreal exportieren</h2>
+    <p class="muted" style="margin:0 0 12px;font-size:13px">GLB nur mit Skelett und Animationsspuren (kein Mesh), LINEAR, 30 fps. Die Angaben landen in <code>extras.densk</code>.</p>
+    <div class="row" style="gap:10px">
+      <label style="flex:1">Kategorie<br><input id="exCat" placeholder="z. B. Unbewaffnet, Gewehr" style="width:100%"></label>
+      <label style="flex:1">Aktion<br><input id="exAct" placeholder="z. B. Abwehr, Nachladen" style="width:100%"></label>
+    </div>
+    <div class="row" style="gap:10px;margin-top:10px">
+      <label>Ansicht<br><select id="exView"><option value="FP">FP – Ich-Ansicht</option><option value="TP">TP – Körper für Mitspieler</option></select></label>
+      <label>Ablauf<br><select id="exLoop"><option value="1">Loop (Schleife)</option><option value="0">Einmal</option></select></label>
+    </div>
+    <label style="display:block;margin-top:10px">Zweck (ein Satz)<br><input id="exPurpose" placeholder="z. B. Abwehrhaltung ohne Waffe" style="width:100%"></label>
+    <p style="margin:14px 0 4px">Datei: <code id="exName"></code></p>
+    <p id="exInfo" class="muted" style="font-size:12px;min-height:1.2em"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button value="cancel" formnovalidate>Abbrechen</button>
+      <button class="primary" id="exGo" type="button">Exportieren</button>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="js/editor.js"></script>
 </body>
 </html>

@@ -63,6 +63,23 @@ Die Figur nutzt das **UE5-Mannequin-Skelett** (`root`, `pelvis`, `spine_01–05`
 
 > Lizenz: Lyra-/Epic-Inhalte nur privat verwenden. Exportierte FBX-Dateien nie in dieses (öffentliche) Code-Repo legen. Im Tool landen sie nur im privaten Daten-Repo.
 
+## DENSK: Referenzdatei, Ego-Sicht und Export für Unreal 5.8
+
+**Referenzdatei laden:** Startseite → „Referenz-Skelett laden“ → `DENSK_FP_Arme_UE5.glb`.
+- Das Skelett wird **exakt** übernommen: Namen, Hierarchie und lokale Ruhe-Transformationen (Translation und Rotation, A-Pose), ungerundet und nicht neu ausgerichtet (glTF: Meter, Y oben, Blick +Z, rechte Seite −X).
+- Die Datei wird im privaten Daten-Repo mitgespeichert. First-Person-Szenen zeigen dann die **echten Ich-Arme** statt der Gliederpuppe.
+- Gepostet wird über lokale Rotationen relativ zur Ruhepose. Translationen gibt es nur bei `pelvis`.
+
+**Ego-Sicht = Spielkamera:** Auge = Kopfknochen der Ruhepose + (0, −0,026, −0,007) m, Blick geradeaus +Z.
+Arme mit vertikal 43° bei 16:9 (= 70° horizontal), Welt mit 90° horizontal, Bild fest 16:9. „▭ Rahmen“ markiert den Bildausschnitt.
+
+**„Für Unreal exportieren“** (Editor → Export):
+- GLB nur mit Knochen-Hierarchie und Animationsspuren, ohne Mesh und Materialien
+- Spuren nur für Knochen, die von der Ruhepose abweichen; LINEAR; Schlüssel im 30-fps-Raster; eine Animation pro Datei
+- Bei Loop wird am Ende wieder die erste Pose gesetzt, bei Einmal wird die letzte Pose bis zum Ende gehalten
+- `animations[0].extras.densk = { view, loop, purpose, camera: { eye_from_head_m, vfov_deg: 43.0, aspect: 1.7778 } }`
+- Dateiname: `Kategorie_Aktion_Ansicht_Loop|Einmal.glb` (Umlaute werden umgeschrieben)
+
 ## Pose-Editor
 
 | Aktion | Bedienung |
