@@ -1,5 +1,5 @@
 import { $, esc, uid, toast, sceneKind, KIND_LABEL } from './common.js';
-import { requireStore, getConfig, newScene } from './store.js';
+import { requireStore, getConfig, newScene, REFERENCE_TP_MESH_PATH } from './store.js';
 import { renderURL } from './views.js';
 import { ensureReferenceMesh } from './reference.js';
 import { importSceneZip } from './sceneio.js';
@@ -113,11 +113,31 @@ load();
 async function showSkeleton() {
   const def = await store.projectSkeleton();
   $('skelName').textContent = def.name;
+  const body = def.mesh && await store.readFile(REFERENCE_TP_MESH_PATH);
   $('skelInfo').textContent = def.source === 'default'
     ? '· UE5-Knochennamen, Standard-Proportionen'
-    : `· ${def.bones.length} Knochen, aus Datei geladen`;
+    : `· ${def.bones.length} Knochen, aus Datei geladen${def.mesh ? ` · First Person: Ich-Arme · Third Person: ${body ? 'Körper' : 'Gliederpuppe'}` : ''}`;
   $('skelReset').hidden = def.source === 'default';
+  $('skelBodyBtn').hidden = !def.mesh;
 }
+$('skelBody').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  $('status').textContent = 'Lese Körper …';
+  try {
+    const { skeletonFromFile } = await import('./animimport.js');
+    const [project, body] = await Promise.all([store.projectSkeleton(), skeletonFromFile(f)]);
+    const names = new Set(body.bones.map((b) => b.n));
+    const missing = project.bones.filter((b) => !names.has(b.n)).map((b) => b.n);
+    if (missing.length) throw new Error(`es fehlen Knochen des Projekt-Skeletts (${missing.slice(0, 4).join(', ')} …)`);
+    await store.setReferenceBody(new Uint8Array(await f.arrayBuffer()));
+    $('status').textContent = `Körper „${body.name}“ gespeichert: Third-Person-Szenen zeigen ihn ab jetzt.`;
+    showSkeleton();
+  } catch (err) {
+    $('status').textContent = 'Körper konnte nicht geladen werden: ' + err.message;
+  }
+};
 $('skelFile').onchange = async (e) => {
   const f = e.target.files[0];
   e.target.value = '';

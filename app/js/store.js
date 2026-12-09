@@ -247,6 +247,8 @@ export class LocalBackend {
 export const scenePath = (sid) => `scenes/${sid}/scene.json`;
 export const SKELETON_PATH = 'skeleton/active.json';
 export const REFERENCE_MESH_PATH = 'skeleton/reference.glb';
+/** Third-Person-Körper zum Referenz-Skelett (gleiche Knochen), z. B. DENSK_TP_Koerper_UE5.glb */
+export const REFERENCE_TP_MESH_PATH = 'skeleton/reference_tp.glb';
 export const drawingPath = (sid, pkgId, view) => `scenes/${sid}/drawings/${pkgId}_${view}.png`;
 const SCENE_RE = /^scenes\/([^/]+)\/scene\.json$/;
 
@@ -379,6 +381,7 @@ export class Store {
       try {
         const changes = [{ path: SKELETON_PATH, data: def ? enc.encode(JSON.stringify(def)) : null }];
         if (meshBytes || !def) changes.push({ path: REFERENCE_MESH_PATH, data: meshBytes || null });
+        if (!def) changes.push({ path: REFERENCE_TP_MESH_PATH, data: null });
         await this.backend.commit(snap, changes, def ? `Referenz-Skelett: ${def.name}` : 'Standard-Skelett');
         return;
       } catch (e) {
@@ -386,6 +389,11 @@ export class Store {
         throw e;
       }
     }
+  }
+
+  /** Third-Person-Körper zum Referenz-Skelett speichern (GLB) */
+  async setReferenceBody(meshBytes) {
+    await this.putFiles([{ path: REFERENCE_TP_MESH_PATH, data: meshBytes }], 'Referenz-Körper (Third Person)');
   }
 
   async readDrawing(sha) {
