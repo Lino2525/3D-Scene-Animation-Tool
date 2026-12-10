@@ -750,8 +750,8 @@ function updateWeaponUI() {
   $('wpnGripR').value = st.grips?.r || (connectR ? 'connect' : '');
   $('wpnGripL').disabled = !w.has('GripL');
   $('wpnGripL').checked = st.grips?.l === 'GripL';
-  $('wpnAim').disabled = !w.has('Sight') || !w.info?.hold_in_view;
-  $('wpnHip').disabled = !w.info?.hold_in_view;
+  $('wpnAim').disabled = !w.info?.game_holds?.aim;
+  $('wpnHip').disabled = !w.info?.game_holds?.hip;
   const side = { r: 'rechten Hand', l: 'linken Hand' };
   $('wpnState').textContent = st.anchor
     ? `Waffe hängt an der ${side[st.anchor]}${st.grips?.[st.anchor] ? ` (${st.grips[st.anchor]})` : ' (Connect)'}.`
@@ -804,10 +804,10 @@ $('wpnGhost').onchange = () => man.weapon?.setGhost($('wpnGhost').checked);
 function hold(mode) {
   poseAction(() => {
     const r = man.holdWeapon(mode);
-    if (!r) { toast(mode === 'aim' ? 'Keine Kimme (Sight) in der Waffendatei' : 'Keine Hüfthaltung in der Waffendatei'); return; }
-    const cm = (v) => Math.round(v * 100);
-    if (r.r > 0.005) toast(`Rechte Hand erreicht GripR nicht (${cm(r.r)} cm zu kurz) – die Waffe sitzt daher näher am Körper als im Spiel`, 6000);
-    else if (r.l > 0.005) toast(`Linke Hand erreicht GripL nicht (${cm(r.l)} cm zu kurz) – der Arm ist zu kurz für diese Haltung`, 6000);
+    if (!r) { toast('Diese Waffendatei hat noch keine Haltungen aus dem Spiel – neue Datei laden'); return; }
+    const cm = (v) => (v * 100).toFixed(1);
+    const miss = ['r', 'l'].filter((s) => r[s] > 0.002).map((s) => `${s === 'r' ? 'Rechte' : 'Linke'} Hand ${cm(r[s])} cm neben dem Griff`);
+    if (miss.length) toast(`${miss.join(', ')} – bitte melden, im Spiel sitzt sie genau`, 6000);
   });
 }
 $('wpnHip').onclick = () => hold('hip');

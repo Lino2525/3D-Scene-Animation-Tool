@@ -12,11 +12,12 @@ import { createWeaponInstance } from './weapons.js';
 export { BONE_LABELS, boneLabel, isHandBone, sideOf };
 export const BASE_COLOR = new THREE.Color(0xd6d6d6);
 
-// Echte Meshes aus der Referenzdatei (z. B. Ich-Arme aus Unreal), je Skelett-ID
+// Echte Meshes aus den Referenzdateien, je Skelett-ID und Perspektive: 'fp' = Ich-Arme, 'tp' = ganzer Körper
 const REF_MESHES = new Map();
+const refKey = (skeletonId, perspective) => `${skeletonId}|${perspective}`;
 /** object = geladene glTF-Szene mit SkinnedMesh(es) auf demselben Skelett */
-export function registerReferenceMesh(skeletonId, object) { REF_MESHES.set(skeletonId, object); }
-export const hasReferenceMesh = (skeletonId) => REF_MESHES.has(skeletonId);
+export function registerReferenceMesh(skeletonId, perspective, object) { REF_MESHES.set(refKey(skeletonId, perspective), object); }
+export const hasReferenceMesh = (skeletonId, perspective) => REF_MESHES.has(refKey(skeletonId, perspective));
 
 /** Für jeden Vertex den Knochen mit dem größten Gewicht (für Auswahl + Hervorhebung) */
 function dominantJoints(geo) {
@@ -175,8 +176,8 @@ export function createMannequin(kind = 'tp', def = null) {
   root.updateMatrixWorld(true);
 
   const meshes = [];
-  // First Person mit Referenzdatei: die echten Ich-Arme aus Unreal statt der Gliederpuppe
-  const ref = armsOnly ? REF_MESHES.get(def.id) : null;
+  // Mit Referenzdatei: die echten Meshes aus Unreal statt der Gliederpuppe (Ich-Arme bzw. ganzer Körper)
+  const ref = def ? REF_MESHES.get(refKey(def.id, armsOnly ? 'fp' : 'tp')) : null;
   if (ref) {
     ref.traverse((o) => {
       if (!o.isSkinnedMesh) return;
@@ -533,7 +534,6 @@ export function createMannequin(kind = 'tp', def = null) {
     if (dir.lengthSq() < 1e-6) dir.set(side === 'r' ? -0.5 : 0.5, -1, -0.2);
     return E.addScaledVector(dir.normalize(), 0.25).toArray();
   }
-  const defaultPole = (side) => get(`upperarm_${side}`).getWorldPosition(new V3()).add(new V3(side === 'r' ? -0.3 : 0.3, -0.45, -0.05)).toArray();
 
   Object.assign(api, {
     /** Waffe wählen (Name aus weapons.js) oder null. Lage: Standard = rechte Hand am Griff */
@@ -618,35 +618,38 @@ export function createMannequin(kind = 'tp', def = null) {
     ensurePole(side) { if (wState && !wState.poles[side]) wState.poles[side] = polePoint(side); return wState?.poles[side]; },
 
     /**
-     * Haltung wie im Spiel: 'hip' = Modell an hold_in_view relativ zum Auge,
-     * 'aim' = Kimme (Sight) auf der Blicklinie im Abstand aim_sight_distance_m, X-Achse entlang der Blicklinie.
-     * Danach rechte Hand auf GripR, linke auf GripL (falls vorhanden).
+     * Haltung wie im Spiel, 1:1 aus dem laufenden Spiel aufgenommen (extras.densk.game_holds der Waffendatei):
+     * 'hip' = normale Haltung, 'aim' = Zielen (rechte Maustaste), ohne Atmen und Schwanken. Waffe und alle Knochen
+     * (Finger eingeschlossen) stehen relativ zum Auge wie im Spiel. Das Spiel bewegt Schlüsselbeine und Mittelhand-
+     * knochen bis 0,7 cm gegenüber der Ruhepose; die Hände kommen deshalb per IK exakt auf ihre Griffe (Ellbogen-
+     * Richtung aus der Haltung). Danach hängt die Waffe wie gewohnt an der rechten Hand.
      */
     holdWeapon(mode = 'hip') {
       const w = api.weapon;
-      const hv = w?.info?.hold_in_view;
-      if (!w || !hv) return false;
-      const eyeP = FP_EYE.clone();
-      const rot = new Q().fromArray(hv.rotation).normalize();
-      let modelW = new M4().compose(eyeP.clone().add(new V3().fromArray(hv.translation)), rot, ONE);
-      if (mode === 'aim') {
-        if (!w.sockets.Sight) return false;
-        const sightInModel = w.modelRel.clone().invert().multiply(w.sockets.Sight);
-        const x = new V3().setFromMatrixColumn(modelW.clone().multiply(sightInModel), 0).normalize();
-        const r2 = new Q().setFromUnitVectors(x, new V3(0, 0, 1)).multiply(rot);
-        modelW = new M4().compose(eyeP, r2, ONE);
-        const sp = new V3().setFromMatrixPosition(modelW.clone().multiply(sightInModel));
-        const target = eyeP.clone().add(new V3(0, 0, w.info.aim_sight_distance_m ?? 0.1));
-        modelW.setPosition(eyeP.clone().add(target).sub(sp));
+      const h = w?.info?.game_holds?.[mode];
+      if (!w || !h) return false;
+      root.updateMatrixWorld(true);
+      const toWorld = (t) => root.matrixWorld.clone().multiply(new M4().compose(
+        FP_EYE.clone().add(new V3().fromArray(t.translation)), new Q().fromArray(t.rotation).normalize(), ONE));
+      resetRig(rig);
+      for (const b of boneList) { // Eltern vor Kindern
+        const t = h.bones[b.name];
+        if (!t) continue;
+        const p = new V3(), q = new Q(), sc = new V3();
+        toWorld(t).decompose(p, q, sc);
+        setWorldQuat(b, q);
+        if (b === pelvis) setWorldPos(b, p);
       }
-      const W = modelW.multiply(w.modelRel.clone().invert());
-      const poles = { r: defaultPole('r'), l: defaultPole('l'), ...(wState?.poles || {}) };
-      wState = { anchor: 'r', grips: { r: 'GripR', l: w.has('GripL') ? 'GripL' : null }, poles };
-      const missR = placeHand('r', W.clone().multiply(w.sockets.GripR), poles.r);
-      if (wState.grips.l) setHand('l', [0.5, 0.55, 0.6, 0.65, 0.7], [0, 0, 0, 0, 0]);
-      setHand('r', [0.7, 0.8, 0.85, 0.85, 0.85], [0, 0, 0, 0, 0]);
+      root.updateMatrixWorld(true);
+      wState = {
+        anchor: null, grips: { r: h.right_grip || null, l: h.left_grip || null },
+        poles: { r: polePoint('r'), l: polePoint('l') },
+        world: toArr(toWorld(h.weapon_model).multiply(w.modelRel.clone().invert())),
+      };
       solveGrips();
-      return { r: missR, l: reach.l };
+      if (wState.grips.r) { wState.anchor = 'r'; delete wState.world; } // die rechte Hand sitzt jetzt exakt auf ihrem Griff
+      syncWeapon();
+      return { r: reach.r, l: reach.l };
     },
   });
 
