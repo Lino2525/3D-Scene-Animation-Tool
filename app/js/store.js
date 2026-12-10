@@ -345,6 +345,11 @@ export class Store {
     return defaultSkeleton();
   }
 
+  /** Liegt eine Datei im Speicher? */
+  async hasFile(path) {
+    return (await this.backend.snapshot()).entries.has(path);
+  }
+
   /** Rohdaten einer Datei im Speicher (oder null) */
   async readFile(path) {
     const snap = await this.backend.snapshot();
@@ -371,18 +376,17 @@ export class Store {
   }
 
   /**
-   * def = null → zurück zum Standard. meshBytes (optional): die Referenzdatei selbst (GLB),
-   * damit das Tool die echten Meshes (z. B. Ich-Arme) anzeigen kann. Bleibt im privaten Daten-Repo.
+   * meshBytes (optional): die First-Person-Referenzdatei selbst (GLB), damit das Tool die echten Ich-Arme
+   * anzeigen kann. Bleibt im privaten Daten-Repo.
    */
   async setProjectSkeleton(def, meshBytes = null) {
-    if (def && meshBytes) def = { ...def, mesh: REFERENCE_MESH_PATH };
+    if (meshBytes) def = { ...def, mesh: REFERENCE_MESH_PATH };
     for (let attempt = 0; attempt < 5; attempt++) {
       const snap = await this.backend.snapshot();
       try {
-        const changes = [{ path: SKELETON_PATH, data: def ? enc.encode(JSON.stringify(def)) : null }];
-        if (meshBytes || !def) changes.push({ path: REFERENCE_MESH_PATH, data: meshBytes || null });
-        if (!def) changes.push({ path: REFERENCE_TP_MESH_PATH, data: null });
-        await this.backend.commit(snap, changes, def ? `Referenz-Skelett: ${def.name}` : 'Standard-Skelett');
+        const changes = [{ path: SKELETON_PATH, data: enc.encode(JSON.stringify(def)) }];
+        if (meshBytes) changes.push({ path: REFERENCE_MESH_PATH, data: meshBytes });
+        await this.backend.commit(snap, changes, `Referenz-Skelett: ${def.name}`);
         return;
       } catch (e) {
         if (e instanceof Conflict) { await sleep(300); continue; }

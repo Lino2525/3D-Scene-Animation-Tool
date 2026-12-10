@@ -1,5 +1,5 @@
 import { $, esc, uid, toast, sceneKind, KIND_LABEL } from './common.js';
-import { requireStore, getConfig, newScene, REFERENCE_TP_MESH_PATH } from './store.js';
+import { requireStore, getConfig, newScene, REFERENCE_MESH_PATH, REFERENCE_TP_MESH_PATH } from './store.js';
 import { renderURL } from './views.js';
 import { ensureReferenceMesh } from './reference.js';
 import { importSceneZip } from './sceneio.js';
@@ -109,61 +109,54 @@ $('importFile').onchange = async (e) => {
 
 load();
 
-// ------------------------------------------------------------------ Skelett
-async function showSkeleton() {
+// ------------------------------------------------------------------ Referenzdateien
+// Zwei Felder: DENSK_FP_Koerper_UE5 (First Person) und DENSK_TP_Koerper_UE5 (Third Person), beide auf dem
+// UE5-Skelett aus dem Spiel. Rot = fehlt, grün = geladen. Neue Szenen nehmen je Perspektive automatisch das passende.
+async function showReferences() {
   const def = await store.projectSkeleton();
-  $('skelName').textContent = def.name;
-  const body = def.mesh && await store.readFile(REFERENCE_TP_MESH_PATH);
-  $('skelInfo').textContent = def.source === 'default'
-    ? '· UE5-Knochennamen, Standard-Proportionen'
-    : `· ${def.bones.length} Knochen, aus Datei geladen${def.mesh ? ` · First Person: Ich-Arme · Third Person: ${body ? 'Körper' : 'Gliederpuppe'}` : ''}`;
-  $('skelReset').hidden = def.source === 'default';
-  $('skelBodyBtn').hidden = !def.mesh;
+  const has = { refFP: !!def.mesh && await store.hasFile(REFERENCE_MESH_PATH), refTP: await store.hasFile(REFERENCE_TP_MESH_PATH) };
+  for (const [id, ok] of Object.entries(has)) {
+    $(id).classList.toggle('ok', ok);
+    $(id).querySelector('.ref-state').textContent = ok ? '✓ geladen' : 'fehlt – klicken zum Laden';
+  }
 }
-$('skelBody').onchange = async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  $('status').textContent = 'Lese Körper …';
-  try {
-    const { skeletonFromFile } = await import('./animimport.js');
-    const [project, body] = await Promise.all([store.projectSkeleton(), skeletonFromFile(f)]);
-    const names = new Set(body.bones.map((b) => b.n));
+/** Skelett einer Referenzdatei; muss die UE5-Knochen haben und zum schon geladenen Skelett passen */
+async function readReference(file) {
+  const { skeletonFromFile } = await import('./animimport.js');
+  const def = await skeletonFromFile(file);
+  if (!def.bones.some((b) => b.n === 'pelvis') || !def.bones.some((b) => b.n === 'hand_r')) throw new Error('keine UE5-Knochennamen (pelvis, hand_r …)');
+  const project = await store.projectSkeleton();
+  if (project.source !== 'default') {
+    const names = new Set(def.bones.map((b) => b.n));
     const missing = project.bones.filter((b) => !names.has(b.n)).map((b) => b.n);
-    if (missing.length) throw new Error(`es fehlen Knochen des Projekt-Skeletts (${missing.slice(0, 4).join(', ')} …)`);
-    await store.setReferenceBody(new Uint8Array(await f.arrayBuffer()));
-    $('status').textContent = `Körper „${body.name}“ gespeichert: Third-Person-Szenen zeigen ihn ab jetzt.`;
-    showSkeleton();
-  } catch (err) {
-    $('status').textContent = 'Körper konnte nicht geladen werden: ' + err.message;
+    if (missing.length) throw new Error(`passt nicht zum geladenen Skelett (es fehlen ${missing.slice(0, 4).join(', ')} …)`);
   }
-};
-$('skelFile').onchange = async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  $('status').textContent = 'Lese Skelett …';
-  try {
-    const { skeletonFromFile } = await import('./animimport.js');
-    const def = await skeletonFromFile(f);
-    if (!def.bones.some((b) => b.n === 'pelvis') || !def.bones.some((b) => b.n === 'hand_r')) {
-      if (!confirm('Das Skelett hat keine UE5-Knochennamen (pelvis, hand_r …). Trotzdem verwenden?')) { $('status').textContent = ''; return; }
+  return { def, project, bytes: new Uint8Array(await file.arrayBuffer()) };
+}
+function onReference(id, save) {
+  const input = $(id).querySelector('input');
+  input.onchange = async () => {
+    const f = input.files[0];
+    input.value = '';
+    if (!f) return;
+    $('status').textContent = `Lese ${f.name} …`;
+    try {
+      await save(await readReference(f));
+      $('status').textContent = `${f.name} gespeichert.`;
+    } catch (err) {
+      $('status').textContent = `${f.name}: ${err.message}`;
     }
-    // GLB (z. B. DENSK_FP_Arme_UE5.glb): Datei mitspeichern, damit die echten Arme angezeigt werden
-    const bytes = /\.glb$/i.test(f.name) ? new Uint8Array(await f.arrayBuffer()) : null;
-    await store.setProjectSkeleton(def, bytes);
-    $('status').textContent = `Referenz-Skelett „${def.name}“ gespeichert (${def.bones.length} Knochen). Neue Szenen und Importe nutzen es ab jetzt.`;
-    showSkeleton();
-  } catch (err) {
-    $('status').textContent = 'Skelett konnte nicht gelesen werden: ' + err.message;
-  }
-};
-$('skelReset').onclick = async () => {
-  if (!confirm('Für neue Szenen wieder das Standard-Skelett verwenden? Bestehende Szenen bleiben unverändert.')) return;
-  await store.setProjectSkeleton(null);
-  showSkeleton();
-};
-showSkeleton().catch(() => {});
+    showReferences();
+  };
+}
+// First Person: Skelett und Mesh des Projekts
+onReference('refFP', ({ def, bytes }) => store.setProjectSkeleton(def, bytes));
+// Third Person: der Körper; kommt er zuerst, gibt er auch das Skelett vor
+onReference('refTP', async ({ def, project, bytes }) => {
+  if (project.source === 'default') await store.setProjectSkeleton(def);
+  await store.setReferenceBody(bytes);
+});
+showReferences().catch(() => {});
 
 // ------------------------------------------------------------------ Animation importieren
 const animDlg = $('animDlg');
