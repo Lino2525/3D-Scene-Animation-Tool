@@ -28,13 +28,11 @@
       <label class="btnlike"><input type="file" id="importFile" accept=".zip,application/zip" hidden>ZIP importieren</label>
     </div>
   </div>
-  <div class="skel-bar">
-    <span>Skelett für neue Szenen: <b id="skelName">…</b></span>
-    <span class="muted" id="skelInfo"></span>
-    <span class="spacer"></span>
-    <label class="btnlike" title="SKM_Manny (oder ein anderes UE5-Mannequin) als FBX aus Unreal exportieren und hier laden"><input type="file" id="skelFile" accept=".fbx,.glb,.gltf" hidden>Referenz-Skelett laden</label>
-    <label class="btnlike" id="skelBodyBtn" hidden title="Ganzer Körper auf demselben Skelett (DENSK_TP_Koerper_UE5.glb): Third-Person-Szenen zeigen ihn statt der Gliederpuppe"><input type="file" id="skelBody" accept=".glb" hidden>Third-Person-Körper laden</label>
-    <button id="skelReset" hidden>Standard verwenden</button>
+  <div class="ref-slots">
+    <label class="ref-slot" id="refFP" title="Datei aus C:\DENSK\Animationen\Basis laden"><input type="file" accept=".glb" hidden>
+      <b>DENSK_FP_Koerper_UE5</b><span class="muted">First-Person-Szenen</span><span class="ref-state"></span></label>
+    <label class="ref-slot" id="refTP" title="Datei aus C:\DENSK\Animationen\Basis laden"><input type="file" accept=".glb" hidden>
+      <b>DENSK_TP_Koerper_UE5</b><span class="muted">Third-Person-Szenen</span><span class="ref-state"></span></label>
   </div>
   <p id="status" class="muted"></p>
   <div id="scenes" class="scene-grid"></div>

@@ -619,12 +619,12 @@ export function createMannequin(kind = 'tp', def = null) {
 
     /**
      * Haltung wie im Spiel, 1:1 aus dem laufenden Spiel aufgenommen (extras.densk.game_holds der Waffendatei):
-     * 'hip' = normale Haltung, 'aim' = Zielen (rechte Maustaste), ohne Atmen und Schwanken. Waffe und alle Knochen
+     * 'normal' = Waffennormalhaltung (locker, ohne rechte Maustaste), 'aim' = Zielen (rechte Maustaste), ohne Atmen und Schwanken. Waffe und alle Knochen
      * (Finger eingeschlossen) stehen relativ zum Auge wie im Spiel. Das Spiel bewegt Schlüsselbeine und Mittelhand-
      * knochen bis 0,7 cm gegenüber der Ruhepose; die Hände kommen deshalb per IK exakt auf ihre Griffe (Ellbogen-
      * Richtung aus der Haltung). Danach hängt die Waffe wie gewohnt an der rechten Hand.
      */
-    holdWeapon(mode = 'hip') {
+    holdWeapon(mode = 'normal') {
       const w = api.weapon;
       const h = w?.info?.game_holds?.[mode];
       if (!w || !h) return false;

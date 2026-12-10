@@ -751,7 +751,7 @@ function updateWeaponUI() {
   $('wpnGripL').disabled = !w.has('GripL');
   $('wpnGripL').checked = st.grips?.l === 'GripL';
   $('wpnAim').disabled = !w.info?.game_holds?.aim;
-  $('wpnHip').disabled = !w.info?.game_holds?.hip;
+  $('wpnNormal').disabled = !w.info?.game_holds?.normal;
   const side = { r: 'rechten Hand', l: 'linken Hand' };
   $('wpnState').textContent = st.anchor
     ? `Waffe hängt an der ${side[st.anchor]}${st.grips?.[st.anchor] ? ` (${st.grips[st.anchor]})` : ' (Connect)'}.`
@@ -784,7 +784,7 @@ $('wpnSel').onchange = () => {
   man.setWeapon(name);
   man.weapon?.setGhost($('wpnGhost').checked);
   sync.change((s) => { s.weapon = name; delete s.fpMode; return s; }, { message: name ? `Waffe: ${name}` : 'Waffe entfernt' });
-  if (name) toast(`${name} in der rechten Hand – „Hüfthaltung wie im Spiel“ setzt die Haltung aus dem Spiel`, 3500);
+  if (name) toast(`${name} in der rechten Hand – „Waffennormalhaltung wie im Spiel“ setzt die Haltung aus dem Spiel`, 3500);
   onPoseChanged();
   renderAll(false);
 };
@@ -810,7 +810,7 @@ function hold(mode) {
     if (miss.length) toast(`${miss.join(', ')} – bitte melden, im Spiel sitzt sie genau`, 6000);
   });
 }
-$('wpnHip').onclick = () => hold('hip');
+$('wpnNormal').onclick = () => hold('normal');
 $('wpnAim').onclick = () => hold('aim');
 $('wpnGripR').onchange = () => {
   const v = $('wpnGripR').value;

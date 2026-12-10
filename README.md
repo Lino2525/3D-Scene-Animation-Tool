@@ -46,7 +46,7 @@ Beim Anlegen einer Szene wählst du die Perspektive:
 Die Modelle kommen direkt aus dem Spiel (`DENSK_Waffe_Gewehr.glb`, `_Pistole.glb`, `_Messer.glb`, erzeugt mit `export_tool_weapons.py`). Du lädst sie **einmal** im Pose-Editor über *Waffe → „Dateien …“*. Sie liegen dann im privaten Daten-Speicher unter `weapons/` und nie im öffentlichen Code-Repo.
 
 - **Waffe: keine / Gewehr / Pistole / Messer** (rechte Spalte). Die Wurzel `<Waffe>_GripR` hängt mit Identität an `hand_r`, wie im Spiel.
-- **Hüfthaltung / Zielhaltung wie im Spiel**: 1:1 die Haltung aus dem laufenden Spiel, ohne Atmen und Schwanken (`extras.densk.game_holds` der Waffendatei, aufgenommen mit `run_tool_pose_capture.ps1`). Hüfte = normale Haltung, Zielen = rechte Maustaste. Arme, Finger und Waffe stehen relativ zum Auge wie im Spiel; die Hände sitzen exakt auf ihren Griffen. Ändert sich die Haltung im Spiel, einfach die Waffendateien neu erzeugen und neu laden.
+- **Waffennormalhaltung / Zielhaltung wie im Spiel**: 1:1 die Haltung aus dem laufenden Spiel, ohne Atmen und Schwanken (`extras.densk.game_holds` der Waffendatei, aufgenommen mit `run_tool_pose_capture.ps1`). Waffennormalhaltung = Waffe locker gehalten, ohne durch Kimme und Korn zu schauen; Zielen = rechte Maustaste. Arme, Finger und Waffe stehen relativ zum Auge wie im Spiel; die Hände sitzen exakt auf ihren Griffen. Ändert sich die Haltung im Spiel, einfach die Waffendateien neu erzeugen und neu laden.
 - **Rechte Hand**: Griff (`GripR`), am Lauf (`GripBarrelR`), Wurfgriff (`GripR_Throw`) oder frei. **Linke Hand am Griff (`GripL`)** per Zwei-Knochen-IK in Position und Drehung. Beim Umgreifen bleibt die Waffe, wo sie ist, und die Hand greift um.
 - **Waffe anklicken**: verschieben (W) oder drehen (E). Die tragende Hand und die Hände am Griff folgen. Die **farbigen Kugeln** geben die Ellbogen-Richtung vor (Pol-Punkte, ziehbar).
 - **🔗 Connect** (erscheint, wenn eine Handfläche gewählt ist): Die Waffe hängt starr an dieser Hand, so wie sie gerade zueinander stehen. Drehst du Hand, Unterarm oder Oberarm, geht die Waffe mit. Das gilt immer nur für die gewählte Hand. Nochmal klicken löst die Verbindung, die Waffe bleibt dann stehen.
@@ -58,11 +58,8 @@ Die Modelle kommen direkt aus dem Spiel (`DENSK_Waffe_Gewehr.glb`, `_Pistole.glb
 Die Figur nutzt das **UE5-Mannequin-Skelett** (`root`, `pelvis`, `spine_01–05`, `clavicle_l`, `upperarm_l`, …, inkl. Finger und Mittelhand).
 Ältere Szenen werden beim Öffnen automatisch auf das neue Skelett umgerechnet. Die alte Version bleibt in der Git-Historie des Daten-Repos.
 
-**Einmalig: Referenz-Skelett aus Unreal holen (für 1:1-Übernahme)**
-1. In Unreal `tools/ue_export_animations.py` öffnen und oben `OUTPUT_DIR` anpassen.
-2. *Tools → Execute Python Script…* → Skript wählen. Es exportiert `SKM_Manny` und die markierten Animationen als FBX.
-3. Im Tool auf der Startseite **„Referenz-Skelett laden“** → `_Skelett/SKM_Manny.fbx` wählen.
-   Ab jetzt nutzen neue Szenen und Importe genau dieses Skelett. Bestehende Szenen zeigen im Editor oben ein Banner **„Umstellen“**.
+**Einmalig: Referenzdateien laden (für 1:1-Übernahme)**
+Auf der Startseite stehen zwei Felder untereinander: **DENSK_FP_Koerper_UE5** und **DENSK_TP_Koerper_UE5**. Rot umrandet = noch keine Datei, grün = geladen. Feld anklicken und die gleichnamige `.glb` wählen (DENSK: `C:\DENSK\Animationen\Basis`). Mehr ist nicht nötig: Eine neue First-Person-Szene nutzt automatisch DENSK_FP_Koerper_UE5, eine Third-Person-Szene DENSK_TP_Koerper_UE5. Beide haben dasselbe UE5-Skelett; neue Szenen und Importe nutzen genau dieses Skelett. Bestehende Szenen mit einem anderen Skelett zeigen im Editor oben ein Banner **„Umstellen“**.
 
 **Animationen importieren**
 - Startseite → **„Animation importieren“** → eine oder mehrere `.fbx`/`.glb` wählen (Unreal/Lyra, Mixamo, eigene GLB-Exporte).
@@ -76,10 +73,9 @@ Die Figur nutzt das **UE5-Mannequin-Skelett** (`root`, `pelvis`, `spine_01–05`
 
 ## DENSK: Referenzdatei, Ego-Sicht und Export für Unreal 5.8
 
-**Referenzdatei laden:** Startseite → „Referenz-Skelett laden“ → `DENSK_FP_Arme_UE5.glb`.
+**Referenzdateien:** die beiden Felder auf der Startseite (siehe oben).
 - Das Skelett wird **exakt** übernommen: Namen, Hierarchie und lokale Ruhe-Transformationen (Translation und Rotation, A-Pose), ungerundet und nicht neu ausgerichtet (glTF: Meter, Y oben, Blick +Z, rechte Seite −X).
-- Die Datei wird im privaten Daten-Repo mitgespeichert. First-Person-Szenen zeigen dann die **echten Ich-Arme** statt der Gliederpuppe.
-- **Third-Person-Körper:** danach „Third-Person-Körper laden“ → `DENSK_TP_Koerper_UE5.glb` (gleiches Skelett, ganzer Körper). Third-Person-Szenen zeigen dann automatisch den echten Körper, First-Person-Szenen die Ich-Arme.
+- Die Dateien werden im privaten Daten-Repo mitgespeichert (nie im öffentlichen Code-Repo). First-Person-Szenen zeigen die **echten Ich-Arme**, Third-Person-Szenen den **echten Körper** statt der Gliederpuppe.
 - Gepostet wird über lokale Rotationen relativ zur Ruhepose. Translationen gibt es nur bei `pelvis`.
 
 **Ego-Sicht = Spielkamera:** Auge = Kopfknochen der Ruhepose + (0, −0,026, −0,007) m, Blick geradeaus +Z.
