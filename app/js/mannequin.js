@@ -623,17 +623,21 @@ export function createMannequin(kind = 'tp', def = null) {
      * (Finger eingeschlossen) stehen relativ zum Auge wie im Spiel. Das Spiel bewegt Schlüsselbeine und Mittelhand-
      * knochen bis 0,7 cm gegenüber der Ruhepose; die Hände kommen deshalb per IK exakt auf ihre Griffe (Ellbogen-
      * Richtung aus der Haltung). Danach hängt die Waffe wie gewohnt an der rechten Hand.
+     * Third Person: der Körper, den Mitspieler sehen (game_holds[mode].body); wie im Spiel hängt die Waffe mit GripR an
+     * der rechten Hand und die linke greift GripL, wenn die Waffe einen hat.
      */
     holdWeapon(mode = 'normal') {
       const w = api.weapon;
       const h = w?.info?.game_holds?.[mode];
-      if (!w || !h) return false;
+      const pose = armsOnly ? h?.bones : h?.body;
+      if (!w || !pose) return false;
       root.updateMatrixWorld(true);
+      const origin = armsOnly ? FP_EYE : new V3();
       const toWorld = (t) => root.matrixWorld.clone().multiply(new M4().compose(
-        FP_EYE.clone().add(new V3().fromArray(t.translation)), new Q().fromArray(t.rotation).normalize(), ONE));
+        origin.clone().add(new V3().fromArray(t.translation)), new Q().fromArray(t.rotation).normalize(), ONE));
       resetRig(rig);
       for (const b of boneList) { // Eltern vor Kindern
-        const t = h.bones[b.name];
+        const t = pose[b.name];
         if (!t) continue;
         const p = new V3(), q = new Q(), sc = new V3();
         toWorld(t).decompose(p, q, sc);
@@ -641,11 +645,15 @@ export function createMannequin(kind = 'tp', def = null) {
         if (b === pelvis) setWorldPos(b, p);
       }
       root.updateMatrixWorld(true);
-      wState = {
-        anchor: null, grips: { r: h.right_grip || null, l: h.left_grip || null },
-        poles: { r: polePoint('r'), l: polePoint('l') },
-        world: toArr(toWorld(h.weapon_model).multiply(w.modelRel.clone().invert())),
-      };
+      const poles = { r: polePoint('r'), l: polePoint('l') };
+      if (armsOnly) {
+        wState = {
+          anchor: null, grips: { r: h.right_grip || null, l: h.left_grip || null }, poles,
+          world: toArr(toWorld(h.weapon_model).multiply(w.modelRel.clone().invert())),
+        };
+      } else {
+        wState = { anchor: 'r', grips: { r: 'GripR', l: w.has('GripL') ? 'GripL' : null }, poles };
+      }
       solveGrips();
       if (wState.grips.r) { wState.anchor = 'r'; delete wState.world; } // die rechte Hand sitzt jetzt exakt auf ihrem Griff
       syncWeapon();
