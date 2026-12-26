@@ -51,6 +51,7 @@ Die Modelle kommen direkt aus dem Spiel (`DENSK_Waffe_Gewehr.glb`, `_Pistole.glb
 - **Waffe anklicken**: verschieben (W) oder drehen (E). Die tragende Hand und die Hände am Griff folgen. Die **farbigen Kugeln** geben die Ellbogen-Richtung vor (Pol-Punkte, ziehbar).
 - **🔗 Connect** (erscheint, wenn eine Handfläche gewählt ist): Die Waffe hängt starr an dieser Hand, so wie sie gerade zueinander stehen. Drehst du Hand, Unterarm oder Oberarm, geht die Waffe mit. Das gilt immer nur für die gewählte Hand. Nochmal klicken löst die Verbindung, die Waffe bleibt dann stehen.
 - Griffe und Connect werden **pro Paket** gespeichert. Beim Export kommt keine Waffe in die Datei, nur `extras.densk.weapon` und `left_hand` bzw. `right_hand` (ab welcher Zeit welcher Griffpunkt, z. B. `[[0.0,"GripL"],[0.4,"frei"]]`). Connect wird nicht exportiert.
+- **Eigene Modelle ohne Griffpunkte (z. B. Axt):** Wähl unter Waffe „Axt (Datei laden …)“ und dann deine `.glb`. Die Datei landet ebenfalls privat unter `weapons/Axt.glb`. Das Modell steht zuerst frei an der rechten Hand. Richte die Axt aus (anklicken, W/E) und stell die Hand getrennt davon. Wenn es passt, wählst du die Handfläche (links oder rechts) und klickst **🔗 Connect**. Danach geht die Axt mit jeder Hand- und Armbewegung mit.
 - Erreicht ein Arm seinen Griffpunkt nicht, zeigt das Tool an, wie viele cm fehlen.
 
 ## UE5-Skelett, Lyra-Animationen importieren
