@@ -467,7 +467,14 @@ export function createMannequin(kind = 'tp', def = null) {
   const M4 = THREE.Matrix4;
   const ONE = new V3(1, 1, 1);
   let wState = null;
-  const defaultWeaponState = () => ({ anchor: 'r', grips: { r: 'GripR', l: null }, poles: {} });
+  const defaultWeaponState = () => {
+    // Waffe ohne Griffpunkte (z. B. Axt): steht zuerst frei an der rechten Hand – ausrichten, dann „Connect“
+    if (api.weapon?.free && bones.hand_r) {
+      const p = handM('r').elements;
+      return { anchor: null, grips: { r: null, l: null }, poles: {}, world: [p[12], p[13], p[14], 0, 0, 0, 1] };
+    }
+    return { anchor: 'r', grips: { r: 'GripR', l: null }, poles: {} };
+  };
   const toArr = (m) => { const p = new V3(), q = new Q(), sc = new V3(); m.decompose(p, q, sc); return [...p.toArray(), ...q.toArray()]; };
   const fromArr = (a) => new M4().compose(new V3(a[0], a[1], a[2]), new Q(a[3], a[4], a[5], a[6]).normalize(), ONE);
   const handM = (side) => { const b = bones[`hand_${side}`]; b.updateWorldMatrix(true, false); return b.matrixWorld.clone(); };

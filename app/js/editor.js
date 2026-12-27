@@ -730,7 +730,7 @@ function fillWeaponSelect() {
   const names = [...new Set([...WEAPON_NAMES, ...loadedWeapons()])];
   const cur = man.weaponName || '';
   $('wpnSel').innerHTML = '<option value="">keine (freihändig)</option>' + names.map((n) =>
-    `<option value="${esc(n)}"${hasWeapon(n) ? '' : ' disabled'}>${esc(n)}${hasWeapon(n) ? '' : ' (Datei fehlt)'}</option>`).join('');
+    `<option value="${esc(n)}">${esc(n)}${hasWeapon(n) ? '' : ' (Datei laden …)'}</option>`).join('');
   if (cur && !names.includes(cur)) $('wpnSel').insertAdjacentHTML('beforeend', `<option value="${esc(cur)}" disabled>${esc(cur)} (Datei fehlt)</option>`);
   $('wpnSel').value = cur;
 }
@@ -749,13 +749,19 @@ function updateWeaponUI() {
     (connectR ? '<option value="connect">verbunden (Connect)</option>' : '') + '<option value="">frei</option>';
   $('wpnGripR').value = st.grips?.r || (connectR ? 'connect' : '');
   $('wpnGripL').disabled = !w.has('GripL');
+  // Waffe ohne Griffpunkte (Axt): nur frei ausrichten + Connect
+  $('wpnGripR').closest('.row').hidden = !!w.free;
+  $('wpnGripL').closest('.row').hidden = !!w.free;
+  $('wpnNormal').closest('.row').hidden = !!w.free;
   $('wpnGripL').checked = st.grips?.l === 'GripL';
   $('wpnAim').disabled = !w.info?.game_holds?.aim;
   $('wpnNormal').disabled = !w.info?.game_holds?.normal;
   const side = { r: 'rechten Hand', l: 'linken Hand' };
   $('wpnState').textContent = st.anchor
     ? `Waffe hängt an der ${side[st.anchor]}${st.grips?.[st.anchor] ? ` (${st.grips[st.anchor]})` : ' (Connect)'}.`
-    : 'Waffe steht frei im Raum (keine Hand trägt sie).';
+    : (w.free
+      ? `${w.name} hat noch keine Griffpunkte: ${w.name} anklicken und ausrichten (W/E), Hand getrennt stellen, dann Handfläche wählen → „🔗 Connect“.`
+      : 'Waffe steht frei im Raum (keine Hand trägt sie).');
   const miss = ['l', 'r'].filter((s) => man.gripMiss(s) > 0.005)
     .map((s) => ` ⚠ ${s === 'l' ? 'Linke' : 'Rechte'} Hand erreicht ${st.grips[s]} nicht (${Math.round(man.gripMiss(s) * 100)} cm zu kurz).`);
   $('wpnState').textContent += miss.join('');
@@ -776,28 +782,43 @@ $('btnConnect').onclick = () => {
   poseAction(() => { on = man.toggleConnect(m[1]); });
   toast(on ? `Waffe folgt jetzt der ${m[1] === 'l' ? 'linken' : 'rechten'} Hand` : 'Waffe gelöst – sie bleibt, wo sie ist');
 };
+let pendingWeapon = null; // gewählt, aber Datei fehlt noch → Dateiauswahl, danach direkt einsetzen
 $('wpnSel').onchange = () => {
   const name = $('wpnSel').value || null;
-  if (name && !hasWeapon(name)) { toast('Erst die Waffendatei laden („Dateien …“)'); fillWeaponSelect(); return; }
+  if (name && !hasWeapon(name)) {
+    pendingWeapon = name;
+    fillWeaponSelect();
+    toast(`Datei für „${name}“ wählen (.glb)`);
+    $('wpnFiles').click();
+    return;
+  }
+  applyWeapon(name);
+};
+function applyWeapon(name) {
   pushUndo();
   if (special) select(null);
   man.setWeapon(name);
   man.weapon?.setGhost($('wpnGhost').checked);
   sync.change((s) => { s.weapon = name; delete s.fpMode; return s; }, { message: name ? `Waffe: ${name}` : 'Waffe entfernt' });
-  if (name) toast(`${name} in der rechten Hand – „Waffennormalhaltung wie im Spiel“ setzt die Haltung aus dem Spiel`, 3500);
+  if (name) toast(man.weapon?.free
+    ? `${name} steht frei an der rechten Hand – anklicken zum Ausrichten, dann Handfläche wählen → Connect`
+    : `${name} in der rechten Hand – „Waffennormalhaltung wie im Spiel“ setzt die Haltung aus dem Spiel`, 4000);
   onPoseChanged();
   renderAll(false);
 };
-$('wpnLoad').onclick = () => $('wpnFiles').click();
+$('wpnLoad').onclick = () => { pendingWeapon = null; $('wpnFiles').click(); };
 $('wpnFiles').onchange = async (e) => {
   const files = [...e.target.files];
   e.target.value = '';
+  const want = pendingWeapon;
+  pendingWeapon = null;
   if (!files.length) return;
   try {
-    toast('Lade Waffen …');
-    const names = await storeWeaponFiles(store, files);
+    toast('Lade Waffen … (große Dateien brauchen einen Moment)', 8000);
+    const names = await storeWeaponFiles(store, files, want);
     fillWeaponSelect();
     toast(`Geladen: ${names.join(', ')}`);
+    if (want && names.includes(want)) applyWeapon(want);
   } catch (err) { toast('Fehler: ' + err.message, 5000); }
 };
 $('wpnGhost').onchange = () => man.weapon?.setGhost($('wpnGhost').checked);
