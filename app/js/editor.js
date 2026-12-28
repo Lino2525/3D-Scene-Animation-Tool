@@ -931,6 +931,8 @@ renderer.setAnimationLoop(() => {
 buildSliders();
 updUndo();
 updateHandSliders();
+// nach einem Import: gleich Paket 1 zeigen
+if (param('pkg') === 'first' && S().packages[0]) { openPkg(S().packages[0].id); history.replaceState(null, '', `editor.html?scene=${encodeURIComponent(param('scene'))}`); }
 renderAll();
 sync.startPolling();
 

@@ -172,7 +172,7 @@ $('animGo').onclick = async () => {
     const { scenesFromFile } = await import('./animimport.js');
     const skeleton = await store.projectSkeleton();
     const opts = {
-      skeleton, perspective: aRadio('aPersp'),
+      skeleton, perspective: aRadio('aPersp'), pinHead: $('aPinHead').checked,
       step: +$('aStep').value || 6, fps: +$('aFps').value || 30,
       onProgress: (t) => { st.textContent = t; },
     };
@@ -191,7 +191,7 @@ $('animGo').onclick = async () => {
     }
     st.innerHTML = `${count} Szene(n) importiert.<br>` + notes.map(esc).join('<br>');
     $('animGo').disabled = false;
-    if (count === 1 && notes.length === 1) { animDlg.close(); location.href = `editor.html?scene=${lastId}`; return; }
+    if (count === 1 && notes.length === 1) { animDlg.close(); location.href = `editor.html?scene=${lastId}&pkg=first`; return; }
     load();
   } catch (err) {
     st.textContent = 'Fehler: ' + err.message;

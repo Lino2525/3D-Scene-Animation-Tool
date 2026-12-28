@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { skeletonFromObject } from './skeleton.js';
+import { skeletonFromObject, setWorldPos, setWorldQuat } from './skeleton.js';
 import { Retargeter } from './retarget.js';
 import { newScene } from './store.js';
 import { uid } from './common.js';
@@ -57,7 +57,7 @@ export async function skeletonFromFile(file) {
 
 /**
  * Eine Datei → eine Szene pro Animation.
- * opts: { skeleton (Ziel-Skelett), perspective, step (Frames zwischen Paketen), fps, onProgress }
+ * opts: { skeleton (Ziel-Skelett), perspective, pinHead (First Person: Kopf bleibt am Auge), step (Frames zwischen Paketen), fps, onProgress }
  * Rückgabe: [{ scene, info }]
  */
 export async function scenesFromFile(file, opts) {
@@ -74,6 +74,11 @@ export async function scenesFromFile(file, opts) {
   // Eigener Export (extras.densk) oder ausdrücklich gewünscht: jeder Keyframe wird ein Paket
   const keyframeMode = !!(opts.keyframes ?? densk);
   const fps = keyframeMode ? EXPORT_FPS : (opts.fps || 30);
+  const persp = opts.perspective || (densk ? (densk.view === 'TP' ? 'tp' : 'fp') : (opts.fallbackPerspective || 'tp'));
+  // First Person: Im Spiel hängt der Körper so an der Kamera, dass der Kopf am Auge sitzt. Bewegt eine fremde
+  // Animation Becken/Rumpf/Kopf, würden die Arme aus dem Bild wandern → Pose so verschieben, dass der Kopf in
+  // Ruhelage bleibt (wie eine Kamera am Kopf). Eigene Exporte bleiben unverändert.
+  const pinHead = persp === 'fp' && !densk && (opts.pinHead ?? true);
   const step = Math.max(1, opts.step || 6);
   const base = file.name.replace(/\.[^.]+$/, '');
   const out = [];
@@ -112,7 +117,9 @@ export async function scenesFromFile(file, opts) {
         });
         local.set(n, b.quaternion.clone());
       }
-      return rt.apply(world, local);
+      const pose = rt.apply(world, local);
+      if (pinHead) pinHeadToEye(rt.tgt, pose);
+      return pose;
     };
     const poses = [];
     for (let i = 0; i < times.length; i++) {
@@ -141,7 +148,6 @@ export async function scenesFromFile(file, opts) {
     });
 
     const name = opts.name || (clips.length > 1 ? `${base} – ${clip.name || 'Animation'}` : base);
-    const persp = opts.perspective || (densk ? (densk.view === 'TP' ? 'tp' : 'fp') : (opts.fallbackPerspective || 'tp'));
     const scene = newScene(name, persp, null, opts.skeleton);
     scene.fps = fps;
     scene.defaultFrames = keyframeMode ? 12 : step;
@@ -168,10 +174,26 @@ export async function scenesFromFile(file, opts) {
         });
       }
     }
-    scene.source = { file: file.name, clip: clip.name || '', frames: total, mode: rt.direct ? '1:1' : 'retarget', keyframes: keyframeMode };
+    scene.source = { file: file.name, clip: clip.name || '', frames: total, mode: rt.direct ? '1:1' : 'retarget', keyframes: keyframeMode, pinHead };
     out.push({ scene, info: { direct: rt.direct, frames: total, packages: packages.length, own: !!densk } });
   }
   return out;
+}
+
+/** Becken so versetzen/drehen, dass der Kopf genau in seiner Ruhelage (am Auge) liegt; Arme relativ zum Kopf bleiben */
+function pinHeadToEye(rig, pose) {
+  const head = rig.bones.head, pel = rig.bones.pelvis;
+  if (!head || !pel) return;
+  rig.root.updateMatrixWorld(true);
+  const r = rig.rest.head;
+  const H0 = new THREE.Matrix4().compose(r.wp, r.wq, new V3(1, 1, 1));
+  const C = H0.multiply(head.matrixWorld.clone().invert());
+  const p = new V3(), q = new Q(), s = new V3();
+  C.multiply(pel.matrixWorld).decompose(p, q, s);
+  setWorldQuat(pel, q.normalize());
+  setWorldPos(pel, p);
+  pose.bones.pelvis = pel.quaternion.toArray().map((x) => Math.round(x * 1e6) / 1e6);
+  pose.pelvis = pel.position.toArray().map((x) => Math.round(x * 1e4) / 1e4);
 }
 
 function samePose(a, b) {

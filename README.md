@@ -64,6 +64,9 @@ Auf der Startseite stehen zwei Felder untereinander: **DENSK_FP_Koerper_UE5** un
 
 **Animationen importieren**
 - Startseite → **„Animation importieren“** → eine oder mehrere `.fbx`/`.glb` wählen (Unreal/Lyra, Mixamo, eigene GLB-Exporte).
+- **FBX von anderen UE5-Charakteren** (gleiche Knochennamen, andere Proportionen, z. B. Marketplace-Animationen): Die Animation läuft direkt auf deinem UE5-Körper. Die Gelenkrichtungen weichen höchstens etwa 2° ab, die Hände wegen anderer Armlängen ein paar cm.
+- **First Person: „Kopf bleibt am Auge“** (Standard). Im Spiel sitzt der Kopf des First-Person-Körpers am Auge. Bewegt die Datei Becken, Rumpf und Kopf mit, wird jede Pose so verschoben, dass der Kopf an seinem Platz bleibt. Die Arme bewegen sich dann relativ zum Kopf wie im Original, wie bei einer Kamera am Kopf. Liegen die Hände tiefer als das Sichtfeld (z. B. Holz hacken), schaust du in der Ego-Sicht mit gedrückter Maustaste nach unten.
+- Nach dem Import öffnet der Editor gleich Paket 1.
 - Jede Animation wird eine Szene. Alle *N* Frames entsteht ein Paket, das du bearbeiten, bezeichnen oder ergänzen kannst.
 - Passt das Skelett der Datei zum Projekt-Skelett, werden die Posen **1:1** übernommen. Sonst rechnet das Tool sie über eine gemeinsame T-Pose um (Retargeting, ähnlich dem IK Retargeter).
 - Root-Motion wird ins Becken übernommen.
